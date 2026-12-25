@@ -5,12 +5,13 @@ import {parseEnv} from 'node:util'
 import {createRequire} from 'node:module'
 import {createHash} from 'node:crypto'
 import {rpc} from './core.mjs'
-const base=process.env.TMS_HOME||join(homedir(),'.jusgo-tms'),file=join(base,'uat.env')
+import {createAuth} from './auth.mjs'
+const base=process.env.TMS_HOME||join(homedir(),'.jusgo-tms')
 const ai=join(base,'ai.env')
-const config={...existsSync(ai)?parseEnv(readFileSync(ai,'utf8')):{},...existsSync(file)?parseEnv(readFileSync(file,'utf8')):{},...process.env}
-const connectorFile=join(base,'connectors.json')
-try{if(existsSync(connectorFile))config.CONNECTORS=JSON.parse(readFileSync(connectorFile,'utf8'))}catch{config.CONNECTORS={}}
-const owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>config[k]||''))).digest('hex')
+const aiConfig=existsSync(ai)?parseEnv(readFileSync(ai,'utf8')):{}
+const auth=createAuth(base)
+export const authAction=(name,a)=>name==='host_auth_status'?auth.status():name==='host_auth_update'?auth.update(a):name==='host_auth_disconnect'?auth.disconnect():null
+const config={}
 let db
 config.DB={prepare(sql){
  if(!db){
@@ -22,4 +23,4 @@ config.DB={prepare(sql){
  const stmt=db.prepare(sql);let args=[]
  return {bind(...values){args=values;return this},run(){return {meta:stmt.run(...args)}},all(){return {results:stmt.all(...args)}}}
 }}
-export const handle=j=>rpc(j,config,owner)
+export const handle=j=>{const current=auth.config(),owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current},owner)}

@@ -1,7 +1,7 @@
 {
   "name": "@juslink/jusgo-v9-dsh",
-  "version": "1.1.0-test.2",
-  "description": "国际海空 TMS · 4PL 运单、JusGO 船期与天眼追踪",
+  "version": "1.1.0-test.4",
+  "description": "国际海空 TMS · 统一运输任务、履约追踪与异常决策",
   "type": "module",
   "license": "UNLICENSED",
   "files": [
@@ -42,6 +42,6 @@
     }
   },
   "scripts": {
-    "test": "node --test test.mjs host-regression.test.mjs"
+    "test": "node --test test.mjs host-regression.test.mjs auth.test.mjs"
   }
 }

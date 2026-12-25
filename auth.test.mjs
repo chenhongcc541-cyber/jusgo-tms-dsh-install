@@ -1,0 +1,29 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync, readdirSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {createAuth,validateProfile} from './auth.mjs'
+test('default and independent keys: preserve blank, clear, restore and disconnect',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'tms-auth-')),vault=new Map(),store={available:true,read:k=>vault.get(k),write:(k,v)=>vault.set(k,v),remove:k=>vault.delete(k)}
+ let a=createAuth(dir,store)
+ assert.equal(a.status().configured.JUSLINK_KEY,false)
+ const status=a.update({keys:{JUSLINK_KEY:'fixture-default',SKY_KEY:'fixture-specific'},remember:true})
+ assert.equal(status.configured.SKY_KEY,true);assert.doesNotMatch(JSON.stringify(status),/fixture/)
+ a=createAuth(dir,store);assert.equal(a.config().SKY_KEY,'fixture-specific')
+ a.update({keys:{SKY_KEY:''},remember:true});assert.equal(a.config().SKY_KEY,'fixture-specific')
+ a.update({clear:['SKY_KEY'],remember:true});assert.equal(a.config().SKY_KEY,undefined);assert.equal(a.config().JUSLINK_KEY,'fixture-default')
+ a.disconnect();assert.equal(vault.size,0);assert.deepEqual(readdirSync(dir),[])
+})
+test('no secure store means session-only and no key files',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'tms-auth-')),store={available:false}
+ const a=createAuth(dir,store)
+ assert.equal(a.update({keys:{JUSLINK_KEY:'fixture'},remember:true}).remember,false)
+ assert.deepEqual(readdirSync(dir),[]);assert.equal(createAuth(dir,store).config().JUSLINK_KEY,undefined)
+})
+test('profile schema refuses unsafe protocol and credential headers',()=>{
+ const p=Object.fromEntries(['tms_4pl','tms_sky','tms_schedule'].map(k=>[k,{url:'https://example.invalid/query',rowsPath:'rows',fields:{}}]))
+ assert.equal(validateProfile(p),p)
+ assert.throws(()=>validateProfile({...p,tms_sky:{...p.tms_sky,headers:{Authorization:'fixture'}}}))
+ assert.throws(()=>validateProfile({...p,tms_sky:{...p.tms_sky,url:'http://example.invalid'}}))
+})

@@ -16,9 +16,9 @@ function bodyValue(v,params){
 }
 export async function queryConnector(name,a,env){
  const secret=env[keys[name]]||env.JUSLINK_KEY
- if(!secret)fail('未配置本机 API Key，请检查授权')
+ if(!secret)fail('尚未完成业务授权，请连接智链')
  const c=env.CONNECTORS?.[name]
- if(!c)fail('未配置本机业务连接，请向授权管理员获取 connectors.json')
+ if(!c)fail('未配置本机业务连接，请在连接智链中导入管理员提供的连接描述')
  let url
  try{url=new URL(c.url)}catch{fail('请检查本机业务连接地址')}
  if(url.protocol!=='https:'||url.username||url.password||url.hash)fail('请配置合法 HTTPS 业务接口')

@@ -47,14 +47,14 @@ async function rpc(j,env,user){
  const error=(code,message)=>({id,jsonrpc:'2.0',error:{code,message}})
  const capabilities={tools:{},resources:{}}
  if(m==='server/discover')result={supportedVersions:['2026-07-28'],capabilities}
- else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-test.2'}}
+ else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-test.3'}}
  else if(m==='ping')result={}
  else if(m==='tools/list')result={tools}
  else if(m==='resources/list')result={resources:[{uri,name:'JusGO TMS',mimeType:'text/html;profile=mcp-app'}]}
  else if(m==='resources/read'&&p.uri===uri)result={contents:[{uri,mimeType:'text/html;profile=mcp-app',text:HTML.replace('let embedded=false','let embedded=true')}]}
  else if(m==='tools/call'){
  try{const data=await run(p.name,p.arguments||{},env,user);result={structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]}}
- catch(e){result={isError:true,content:[{type:'text',text:/^(请|未|UAT|服务端|检查)/.test(e.message)?e.message:'操作失败，请检查服务连接'}]}}
+ catch(e){result={isError:true,content:[{type:'text',text:/^(请|未|尚未|UAT|服务端|检查)/.test(e.message)?e.message:'操作失败，请检查服务连接'}]}}
  }else return error(-32601,'Method not found')
  return {id,jsonrpc:'2.0',result:{resultType:'complete',ttlMs:0,cacheScope:'private',...result}}
 }

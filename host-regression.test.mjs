@@ -20,7 +20,7 @@ test('DSH host route requires defined request header and returns model text', as
 test('all three integrations fail explicitly without authorization',async()=>{
  for(const [name,args] of [['tms_4pl',{}],['tms_sky',{}],['tms_schedule',{pol:'CNSHA',pod:'USLAX',etd:'2027-01-01'}]]){
   let {result}=await rpc({method:'tools/call',params:{name,arguments:args}},{},'test')
-  assert.equal(result.isError,true);assert.match(result.content[0].text,/未配置本机 API Key/)
+  assert.equal(result.isError,true);assert.match(result.content[0].text,/尚未完成业务授权/)
  }
 })
 test('Generic connector plumbing with synthetic transport response',async()=>{
@@ -59,18 +59,20 @@ test('missing connector is never replaced with mock business data',async()=>{
  const {result}=await rpc({method:'tools/call',params:{name:'tms_4pl',arguments:{}}},{FOURPL_KEY:'synthetic-placeholder'},'test')
  assert.equal(result.isError,true);assert.match(result.content[0].text,/未配置本机业务连接/)
 })
-test('embedded client and standalone UI use same responsive scene layout',async()=>{
+test('V9 UI uses connected ledger, task split, inline decision and matching embedded HTML',async()=>{
  const {readFileSync}=await import('node:fs')
+ const vm=await import('node:vm')
  const html=readFileSync(new URL('./ui.html',import.meta.url),'utf8'),client=readFileSync(new URL('./client.js',import.meta.url),'utf8')
- const embedded=JSON.parse(client.slice(client.indexOf('const html=')+11,client.indexOf(';\n\n function Panel')))
- assert.equal(embedded,html)
- assert.match(html,/<section class="block6 scene-nav"/)
- assert.doesNotMatch(html,/<aside class="block6"/)
- assert.match(html,/\.scene-nav\{[^}]*position:static/)
- assert.match(html,/grid-template-columns:minmax\(190px,230px\) minmax\(0,1fr\)/)
- assert.match(html,/\.gridx\{display:block\}/)
- assert.match(html,/move\(nav===2\?2:1\)/)
- assert.match(html,/数据尚未获取，无法判定异常/)
- assert.match(html,/data-a="info">配置授权/)
- assert.match(html,/~\/\.jusgo-tms\/connectors\.json/)
+ assert.equal(JSON.parse(client.slice(client.indexOf('const html=')+11,client.indexOf(';\n\n function Panel'))),html)
+ const app={innerHTML:''}, dialog={innerHTML:'',open:false,showModal(){this.open=true},close(){this.open=false}}
+ const doc={querySelector(s){return s==='#app'?app:s==='dialog'?dialog:null},querySelectorAll(){return []},activeElement:null,body:{classList:{toggle(){}}}}
+ const context=vm.createContext({document:doc,window:{},addEventListener(){},scrollTo(){},console})
+ vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context)
+ assert.match(app.innerHTML,/今日业务/);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/连接智链/);vm.runInContext('openAuth()',context);assert.match(dialog.innerHTML,/默认 API Key/);assert.match(dialog.innerHTML,/高级授权设置/);assert.doesNotMatch(dialog.innerHTML,/uat.env/);dialog.close();assert.match(app.innerHTML,/尚未获取业务数据/);assert.doesNotMatch(app.innerHTML,/业务场景<\/h2>/)
+ vm.runInContext("nav=1;draw()",context);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/任务对话/);assert.match(app.innerHTML,/v9split/);assert.match(app.innerHTML,/业务查询/)
+ vm.runInContext("chatCollapsed=true;draw()",context);assert.match(app.innerHTML,/v9split collapsed/);assert.match(app.innerHTML,/展开对话/)
+ vm.runInContext("data.sky={rows:[{masterBillNo:'UNIT-TEST-001',milestoneName:'延误',polFiveCode:'CNSHA',podFiveCode:'USLAX'}],queriedAt:new Date().toISOString()};openRow('sky',0,2)",context)
+ assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/时间 \/ 费用待核实/);assert.match(app.innerHTML,/确认跟进/)
+ vm.runInContext("compare();returnContext()",context);assert.match(app.innerHTML,/UNIT-TEST-001/);assert.match(app.innerHTML,/异常核实与方案比选/)
+ vm.runInContext("move(3)",context);assert.match(app.innerHTML,/跟进中心/);assert.match(app.innerHTML,/进行中/)
 })
