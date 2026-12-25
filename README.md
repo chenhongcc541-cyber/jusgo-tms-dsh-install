@@ -1,1 +1,7 @@
-# jusgo-tms-dsh-install
+# International TMS · V9 DSH plugin
+Pre-release candidate. DSH >=0.3.0-rc.4 <0.4.0, Node >=22.19. No installation dependencies.
+The install package contains only the application, generic read-only adapter, model integration, local task management and synthetic tests. It does not ship any real business URLs, request mappings, credentials, sample shipments or local databases.
+After installing from an approved public Git repository, restart DSH and open the TMS panel. It defaults to the current configured DSH model. Users can select another configured model. Only send logistics data to models approved for this purpose.
+Business queries need an authorized local connector profile at ~/.jusgo-tms/connectors.json and credentials in ~/.jusgo-tms/uat.env (JUSLINK_KEY or FOURPL_KEY, SKY_KEY, JUSGO_KEY). The connector profile is supplied privately by the authorized system administrator. It is never part of the public package. Each tool has a profile with HTTPS url, query/body maps, optional conditional rules, rowsPath, fields and pagination paths. A string starting with $ resolves to a validated tool input. Follow-up tasks remain local; no logistics writes are performed.
+Optional independent model configuration: ~/.jusgo-tms/ai.env with AI_URL (HTTPS chat/completions), AI_MODEL and AI_KEY.
+Run npm test for synthetic regression. DSH real-host installation, real model calls and authorized business data have to be verified separately before release. Ocean workflow coverage only; air workflow not completed.

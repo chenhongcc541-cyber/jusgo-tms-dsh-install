@@ -1,0 +1,61 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const root=mkdtempSync(join(tmpdir(),'jusgo-v9-test-'))
+process.env.TMS_HOME=root
+for (const k of ['JUSLINK_KEY','JUSGO_KEY','SKY_KEY','FOURPL_KEY','AI_KEY','AI_MODEL','AI_URL']) delete process.env[k]
+const {apply}=await import('./index.js')
+const {rpc}=await import('./core.mjs')
+test.after(()=>rmSync(root,{recursive:true,force:true}))
+test('DSH host route requires defined request header and returns model text', async()=>{
+ let route
+ apply({connection:{fetch:{register:r=>route=r}},llm:{isModelInCatalog:async()=>true,async *stream(){yield {type:'text-delta',text:'{"reply":"test response"}'};yield {type:'finish',reason:{kind:'stop'}}}}})
+ assert.equal(route.path,'/api/jusgo.v9')
+ assert.equal((await route.fetch(new Request('https://local.invalid/api/jusgo.v9',{method:'POST'}))).status,403)
+ let res=await route.fetch(new Request('https://local.invalid/api/jusgo.v9',{method:'POST',headers:{'x-jusgo-v9':'1','content-type':'application/json'},body:JSON.stringify({name:'host_chat',arguments:{question:'hello',provider:'test',model:'test'}})}))
+ assert.equal((await res.json()).structuredContent.answer,'test response')
+})
+test('all three integrations fail explicitly without authorization',async()=>{
+ for(const [name,args] of [['tms_4pl',{}],['tms_sky',{}],['tms_schedule',{pol:'CNSHA',pod:'USLAX',etd:'2027-01-01'}]]){
+  let {result}=await rpc({method:'tools/call',params:{name,arguments:args}},{},'test')
+  assert.equal(result.isError,true);assert.match(result.content[0].text,/未配置本机 API Key/)
+ }
+})
+test('Generic connector plumbing with synthetic transport response',async()=>{
+ const saved=global.fetch; const calls=[]
+ try{
+ global.fetch=async(url,options)=>{calls.push({url,options});return Response.json({data:{content:[],totalElements:0,totalPages:0}})}
+ for(const [name,args] of [['tms_4pl',{}],['tms_sky',{}],['tms_schedule',{pol:'CNSHA',pod:'USLAX',etd:'2027-01-01'}]]){
+  let {result}=await rpc({method:'tools/call',params:{name,arguments:args}},{JUSLINK_KEY:'unit-test-placeholder',CONNECTORS:Object.fromEntries(['tms_4pl','tms_sky','tms_schedule'].map(n=>[n,{url:'https://example.invalid/'+n,rowsPath:'data.content',totalPath:'data.totalElements',pagesPath:'data.totalPages',body:{port:'$pol'},fields:{}}]))},'test')
+  assert.equal(result.isError,undefined);assert.deepEqual(result.structuredContent.rows,[])
+ }
+ assert.equal(calls.length,3);assert.ok(String(calls[0].url).includes('tms_4pl'));assert.ok(String(calls[1].url).includes('tms_sky'));assert.ok(String(calls[2].url).includes('tms_schedule'))
+ assert.ok(calls.every(x=>x.options.redirect==='error'))
+ }finally{global.fetch=saved}
+})
+test('MCP protocol metadata and follow-up complete/reopen',async()=>{
+ const {handle}=await import('./local.mjs')
+ const {result}=await handle({method:'tools/list',id:1});assert.equal(result.tools.length,8);assert.equal(result.cacheScope,'private')
+ const call=async(name,arguments_)=> (await handle({method:'tools/call',params:{name,arguments:arguments_}})).result
+ let item=(await call('tms_follow',{ref:'UNIT-TEST',who:'test',what:'test',when:'2027-01-01T12:00'})).structuredContent.rows[0]
+ for(const done of [true,false])assert.equal((await call('tms_check',{id:item.id,done})).structuredContent.rows[0].done,+done)
+})
+test('configured adapter strips unmapped business fields and refuses redirects',async()=>{
+ const saved=global.fetch
+ try{
+ global.fetch=async(url,opts)=>{
+ assert.equal(String(url),'https://example.invalid/read?page=2')
+ assert.equal(opts.redirect,'error')
+ assert.deepEqual(JSON.parse(opts.body),{search:'SYNTHETIC'})
+ return Response.json({items:[{id:'SYNTHETIC',privateField:'must not leave adapter'}]})
+ }
+ const {result}=await rpc({method:'tools/call',params:{name:'tms_4pl',arguments:{number:'SYNTHETIC',page:2}}},{FOURPL_KEY:'synthetic-placeholder',CONNECTORS:{tms_4pl:{url:'https://example.invalid/read',query:{page:'$page'},body:{search:'$number'},rowsPath:'items',fields:{shipmentNo:'id'}}}},'test')
+ assert.deepEqual(result.structuredContent.rows,[{shipmentNo:'SYNTHETIC',boxes:[]}])
+ }finally{global.fetch=saved}
+})
+test('missing connector is never replaced with mock business data',async()=>{
+ const {result}=await rpc({method:'tools/call',params:{name:'tms_4pl',arguments:{}}},{FOURPL_KEY:'synthetic-placeholder'},'test')
+ assert.equal(result.isError,true);assert.match(result.content[0].text,/未配置本机业务连接/)
+})
