@@ -47,7 +47,7 @@ async function rpc(j,env,user){
  const error=(code,message)=>({id,jsonrpc:'2.0',error:{code,message}})
  const capabilities={tools:{},resources:{}}
  if(m==='server/discover')result={supportedVersions:['2026-07-28'],capabilities}
- else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-test.5'}}
+ else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-test.6'}}
  else if(m==='ping')result={}
  else if(m==='tools/list')result={tools}
  else if(m==='resources/list')result={resources:[{uri,name:'JusGO TMS',mimeType:'text/html;profile=mcp-app'}]}

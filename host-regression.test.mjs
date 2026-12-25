@@ -105,3 +105,31 @@ test('fresh DSH install: default API key alone enables each real adapter mapping
   assert.equal(calls.length,before)
  }finally{global.fetch=saved;await invoke('host_auth_disconnect',{})}
 })
+
+test('bare identifier bypasses model, queries correct type, auto-opens matched detail, and avoids false no-data',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm')
+ const app={innerHTML:''},dialog={innerHTML:'',open:false,showModal(){this.open=true},close(){this.open=false}}
+ const doc={querySelector(s){return s==='#app'?app:s==='dialog'?dialog:null},querySelectorAll(){return []},activeElement:null,body:{classList:{toggle(){}}}}
+ const calls=[],fixture={masterBillNo:'TSTX1234567890',polFiveCode:'CNSHA',podFiveCode:'USLAX',milestoneName:'离港延误',boxes:[{containerNo:'TSTU1234567',milestoneName:'还空箱'}]}
+ const window={hostCall:async p=>{calls.push(p);return {structuredContent:{rows:[fixture],queriedAt:new Date().toISOString(),total:1,pages:1,page:0}}}}
+ const context=vm.createContext({document:doc,window,addEventListener(){},scrollTo(){},console})
+ const html=readFileSync(new URL('./ui.html',import.meta.url),'utf8')
+ vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context)
+ await vm.runInContext("quick='TSTX1234567890';nav=1;type='schedule';converse()",context)
+ assert.equal(calls.length,1);assert.equal(calls[0].name,'tms_sky');assert.equal(calls[0].arguments.kind,'MASTER_BILL');assert.equal(calls[0].arguments.number,'TSTX1234567890')
+ assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/历史预警仍需核实/);assert.match(app.innerHTML,/TSTX1234567890/);assert.doesNotMatch(app.innerHTML,/未查到匹配记录/)
+ vm.runInContext("switchTo('schedule');args.schedule.pol='';args.schedule.pod=''",context)
+ await vm.runInContext("lookup()",context)
+ assert.equal(calls.length,1);assert.match(app.innerHTML,/请填写有效的起运港、目的港和开船日/);assert.doesNotMatch(app.innerHTML,/请补充 pol/)
+ const answer=vm.runInContext("renderAnswer('# 结果\\n**重点**\\n| 来源 | 数量 |\\n|---|---|\\n| tms_sky | 1 |\\n<script>alert(1)</script>')",context)
+ assert.match(answer,/<h4>结果<\/h4>/);assert.match(answer,/<strong>重点<\/strong>/);assert.match(answer,/<table>/);assert.doesNotMatch(answer,/<script>|tms_sky/)
+})
+test('AI query result updates same business workspace and rejects contradictory zero result text',async()=>{
+ const {readFileSync}=await import('node:fs'),vm=await import('node:vm')
+ const app={innerHTML:''},doc={querySelector:s=>s==='#app'?app:null,querySelectorAll:()=>[],activeElement:null,body:{classList:{toggle(){}}}}
+ const row={masterBillNo:'TSTX1234567890',polFiveCode:'CNSHA',podFiveCode:'USLAX',milestoneName:'运输中'}
+ const ctx=vm.createContext({document:doc,window:{hostCall:async()=>({structuredContent:{answer:'未找到记录（0条）',results:[{name:'tms_sky',args:{number:row.masterBillNo,kind:'MASTER_BILL'},data:{rows:[row],queriedAt:new Date().toISOString(),total:1,page:0,pages:1}}]}})},addEventListener(){},scrollTo(){},console})
+ vm.runInContext(readFileSync(new URL('./ui.html',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1],ctx)
+ await vm.runInContext("quick='请查询这票货的最新进度';nav=1;type='schedule';converse()",ctx)
+ assert.match(app.innerHTML,/TSTX1234567890/);assert.match(app.innerHTML,/已返回业务记录/);assert.doesNotMatch(app.innerHTML,/未找到记录/)
+})
