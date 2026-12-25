@@ -18,7 +18,7 @@ test('default and independent keys: preserve blank, clear, restore and disconnec
 test('no secure store means session-only and no key files',()=>{
  const dir=mkdtempSync(join(tmpdir(),'tms-auth-')),store={available:false}
  const a=createAuth(dir,store)
- assert.equal(a.update({keys:{JUSLINK_KEY:'fixture'},remember:true}).remember,false)
+ assert.equal(a.update({keys:{JUSLINK_KEY:'fixture-default'},remember:true}).remember,false)
  assert.deepEqual(readdirSync(dir),[]);assert.equal(createAuth(dir,store).config().JUSLINK_KEY,undefined)
 })
 test('profile schema refuses unsafe protocol and credential headers',()=>{
@@ -26,4 +26,14 @@ test('profile schema refuses unsafe protocol and credential headers',()=>{
  assert.equal(validateProfile(p),p)
  assert.throws(()=>validateProfile({...p,tms_sky:{...p.tms_sky,headers:{Authorization:'fixture'}}}))
  assert.throws(()=>validateProfile({...p,tms_sky:{...p.tms_sky,url:'http://example.invalid'}}))
+})
+
+test('new installation uses bundled read-only config; caller cannot replace targets',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'tms-auth-')),a=createAuth(dir,{available:false})
+ assert.equal(Object.keys(a.config().CONNECTORS).length,3)
+ assert.throws(()=>a.update({profile:'{}',keys:{JUSLINK_KEY:'fixture-default'}}))
+ assert.equal(a.config().JUSLINK_KEY,undefined)
+ assert.throws(()=>a.update({keys:{JUSLINK_KEY:'short'}}))
+ assert.equal(a.config().JUSLINK_KEY,undefined)
+ assert.deepEqual(readdirSync(dir),[])
 })

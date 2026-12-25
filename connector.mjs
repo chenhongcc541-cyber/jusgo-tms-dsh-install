@@ -1,4 +1,4 @@
-// Local-only declarative integration profile. Never bundled with the installer.
+// Read-only declarative integration adapter; no user credentials in configuration.
 const keys={tms_4pl:'FOURPL_KEY',tms_sky:'SKY_KEY',tms_schedule:'JUSGO_KEY'}
 const allowed={
  tms_4pl:'shipmentNo waybillNo currentMilestoneCode logisticsOrderStatusCode traceUpdateTime masterBill carrierName originStandardCode destinationStandardCode requiredTimeOfDeparture requiredTimeOfArrival etd eta atd ata delayReason',
@@ -18,7 +18,7 @@ export async function queryConnector(name,a,env){
  const secret=env[keys[name]]||env.JUSLINK_KEY
  if(!secret)fail('尚未完成业务授权，请连接智链')
  const c=env.CONNECTORS?.[name]
- if(!c)fail('未配置本机业务连接，请在连接智链中导入管理员提供的连接描述')
+ if(!c)fail('未配置本机业务连接，请联系插件管理员')
  let url
  try{url=new URL(c.url)}catch{fail('请检查本机业务连接地址')}
  if(url.protocol!=='https:'||url.username||url.password||url.hash)fail('请配置合法 HTTPS 业务接口')

@@ -1,6 +1,5 @@
 import {spawnSync} from 'node:child_process'
-import {readFileSync,writeFileSync,renameSync,mkdirSync,unlinkSync} from 'node:fs'
-import {join} from 'node:path'
+import {connectorProfile} from './connector-profile.mjs'
 const slots=['JUSLINK_KEY','FOURPL_KEY','SKY_KEY','JUSGO_KEY']
 const systems=['tms_4pl','tms_sky','tms_schedule']
 const service='international-tms-dsh.local-auth.v1'
@@ -11,27 +10,25 @@ export function macStore(){
  remove(k){const r=run(['delete-generic-password','-s',service,'-a',k]);if(r.status!==0&&this.read(k))throw Error('无法清除系统钥匙串，请检查系统授权')}}
 }
 export function validateProfile(p){
- if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).some(k=>!systems.includes(k))||!systems.every(k=>p[k]))throw Error('请使用管理员提供的完整连接描述文件')
+ if(!p||typeof p!=='object'||Array.isArray(p)||Object.keys(p).some(k=>!systems.includes(k))||!systems.every(k=>p[k]))throw Error('插件业务连接配置不完整')
  for(const c of Object.values(p)){
-  let u;try{u=new URL(c.url)}catch{throw Error('连接描述地址无效')}
-  if(u.protocol!=='https:'||u.username||u.password||u.hash||u.search||typeof c.rowsPath!=='string'||!c.fields||Object.keys(c.headers||{}).some(k=>!['clientid','accept-language'].includes(k.toLowerCase())))throw Error('连接描述含不支持的地址或请求头')
+  let u;try{u=new URL(c.url)}catch{throw Error('插件业务连接配置地址无效')}
+  if(u.protocol!=='https:'||u.username||u.password||u.hash||u.search||typeof c.rowsPath!=='string'||!c.fields||Object.keys(c.headers||{}).some(k=>!['clientid','accept-language'].includes(k.toLowerCase())))throw Error('插件业务连接配置不受支持')
  }
  return p
 }
 export function createAuth(base,store=macStore()){
- const file=join(base,'connectors.json');let profile={},keys={},restored=false,remember=false
- try{profile=validateProfile(JSON.parse(readFileSync(file,'utf8')))}catch{}
+ const profile=validateProfile(connectorProfile);let keys={},restored=false,remember=false
  function load(){if(restored)return;restored=true;if(store.available){for(const k of slots){const v=store.read(k);if(v)keys[k]=v}remember=Object.keys(keys).length>0}}
- const status=()=>{load();return {configured:Object.fromEntries(slots.map(k=>[k,!!keys[k]])),profile:systems.every(k=>profile[k]),remember,rememberAvailable:store.available}}
+ const status=()=>{load();return {configured:Object.fromEntries(slots.map(k=>[k,!!keys[k]])),remember,rememberAvailable:store.available}}
  function update(a={}){
-  load();let next={...keys},nextProfile=profile
-  if(a.profile!=null){if(typeof a.profile!=='string'||a.profile.length>200000)throw Error('连接描述文件无效');try{nextProfile=validateProfile(JSON.parse(a.profile))}catch{throw Error('请使用管理员提供的有效连接描述文件')}}
-  for(const k of slots){const v=a.keys?.[k];if(a.clear?.includes(k))delete next[k];else if(v){if(typeof v!=='string'||v.length>4096||/[\x00-\x20\x7f]/.test(v))throw Error('API Key 格式无效');next[k]=v}}
+  load();let next={...keys}
+  if(a.profile!==undefined)throw Error('不支持外部连接配置')
+  for(const k of slots){const v=a.keys?.[k];if(a.clear?.includes(k))delete next[k];else if(v){if(typeof v!=='string'||!/^[A-Za-z0-9._~+/-]{10,2048}={0,2}$/.test(v))throw Error('API Key 格式无效');next[k]=v}}
   const keep=a.remember===true&&store.available
   if(keep){for(const k of slots){if(next[k])store.write(k,next[k]);else store.remove(k)}}
   else if(store.available){for(const k of slots)store.remove(k)}
-  if(a.profile!=null){mkdirSync(base,{recursive:true,mode:0o700});const tmp=file+'.'+process.pid+'.tmp';try{writeFileSync(tmp,JSON.stringify(nextProfile),{mode:0o600,flag:'wx'});renameSync(tmp,file)}finally{try{unlinkSync(tmp)}catch{}}}
-  keys=next;profile=nextProfile;remember=keep;return status()
+  keys=next;remember=keep;return status()
  }
  function disconnect(){load();if(store.available)for(const k of slots)store.remove(k);keys={};remember=false;return status()}
  return {status,update,disconnect,config(){load();return {...keys,CONNECTORS:profile}}}

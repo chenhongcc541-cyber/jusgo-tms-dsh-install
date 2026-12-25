@@ -68,11 +68,40 @@ test('V9 UI uses connected ledger, task split, inline decision and matching embe
  const doc={querySelector(s){return s==='#app'?app:s==='dialog'?dialog:null},querySelectorAll(){return []},activeElement:null,body:{classList:{toggle(){}}}}
  const context=vm.createContext({document:doc,window:{},addEventListener(){},scrollTo(){},console})
  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context)
- assert.match(app.innerHTML,/今日业务/);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/连接智链/);vm.runInContext('openAuth()',context);assert.match(dialog.innerHTML,/默认 API Key/);assert.match(dialog.innerHTML,/高级授权设置/);assert.doesNotMatch(dialog.innerHTML,/uat.env/);dialog.close();assert.match(app.innerHTML,/尚未获取业务数据/);assert.doesNotMatch(app.innerHTML,/业务场景<\/h2>/)
+ assert.match(app.innerHTML,/今日业务/);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/连接智链/);vm.runInContext('openAuth()',context);assert.match(dialog.innerHTML,/默认 API Key/);assert.match(dialog.innerHTML,/高级授权设置/);assert.doesNotMatch(dialog.innerHTML,/uat.env|业务连接描述|type="file"/);dialog.close();assert.match(app.innerHTML,/尚未获取业务数据/);assert.doesNotMatch(app.innerHTML,/业务场景<\/h2>/)
  vm.runInContext("nav=1;draw()",context);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/任务对话/);assert.match(app.innerHTML,/v9split/);assert.match(app.innerHTML,/业务查询/)
  vm.runInContext("chatCollapsed=true;draw()",context);assert.match(app.innerHTML,/v9split collapsed/);assert.match(app.innerHTML,/展开对话/)
  vm.runInContext("data.sky={rows:[{masterBillNo:'UNIT-TEST-001',milestoneName:'延误',polFiveCode:'CNSHA',podFiveCode:'USLAX'}],queriedAt:new Date().toISOString()};openRow('sky',0,2)",context)
  assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/时间 \/ 费用待核实/);assert.match(app.innerHTML,/确认跟进/)
  vm.runInContext("compare();returnContext()",context);assert.match(app.innerHTML,/UNIT-TEST-001/);assert.match(app.innerHTML,/异常核实与方案比选/)
  vm.runInContext("move(3)",context);assert.match(app.innerHTML,/跟进中心/);assert.match(app.innerHTML,/进行中/)
+})
+
+test('fresh DSH install: default API key alone enables each real adapter mapping with synthetic HTTP transport',async()=>{
+ const {connectorProfile}=await import('./connector-profile.mjs')
+ let route
+ apply({connection:{fetch:{register:r=>route=r}},llm:{}})
+ const invoke=async(name,arguments_)=>await (await route.fetch(new Request('https://local.invalid/api/jusgo.v9',{method:'POST',headers:{'x-jusgo-v9':'1','content-type':'application/json'},body:JSON.stringify({name,arguments:arguments_})}))).json()
+ const saved=global.fetch,calls=[]
+ const set=(target,path,value)=>{if(!path)return;const parts=path.split('.');let x=target;for(const part of parts.slice(0,-1))x=x[part]??={};x[parts.at(-1)]=value}
+ try{
+  global.fetch=async(url,opts)=>{
+   const u=new URL(url),pair=Object.entries(connectorProfile).find(([_,c])=>{const p=new URL(c.url);return u.origin===p.origin&&u.pathname===p.pathname})
+   assert.ok(pair);const [name,c]=pair
+   calls.push({name,auth:opts.headers.Authorization,method:opts.method,redirect:opts.redirect})
+   const payload={};set(payload,c.rowsPath,[]);set(payload,c.totalPath,0);set(payload,c.pagesPath,0);set(payload,c.successPath,true)
+   return Response.json(payload)
+  }
+  const auth=await invoke('host_auth_update',{keys:{JUSLINK_KEY:'synthetic-default-key'},remember:false})
+  assert.equal(auth.structuredContent.configured.JUSLINK_KEY,true)
+  assert.doesNotMatch(JSON.stringify(auth),/synthetic-default-key/)
+  const args=[['tms_4pl',{}],['tms_sky',{kind:'MASTER_BILL',number:'SYNTHETIC'}],['tms_schedule',{pol:'CNSHA',pod:'USLAX',etd:'2027-01-01'}]]
+  for(const [name,a] of args){const r=await invoke(name,a);assert.equal(r.isError,undefined);assert.deepEqual(r.structuredContent.rows,[])}
+  assert.equal(calls.length,3);assert.ok(calls.every(c=>c.auth==='Bearer synthetic-default-key'&&c.method==='POST'&&c.redirect==='error'))
+  await invoke('host_auth_update',{keys:{SKY_KEY:'synthetic-scope-key'},remember:false})
+  await invoke('tms_sky',{});assert.equal(calls.at(-1).auth,'Bearer synthetic-scope-key')
+  await invoke('host_auth_disconnect',{});const before=calls.length
+  for(const [name,a] of args){const r=await invoke(name,a);assert.equal(r.isError,true)}
+  assert.equal(calls.length,before)
+ }finally{global.fetch=saved;await invoke('host_auth_disconnect',{})}
 })
