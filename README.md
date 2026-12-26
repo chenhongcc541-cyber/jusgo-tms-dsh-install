@@ -7,3 +7,8 @@ Optional independent model configuration: ~/.jusgo-tms/ai.env with AI_URL (HTTPS
 Run npm test for synthetic regression. DSH real-host installation, real model calls and authorized business data have to be verified separately before release. Ocean workflow coverage only; air workflow not completed.
 
 V9 interaction regression: deterministic identifier lookup, shared result state, localized validation, safe rich-text rendering, bounded scrolling and historical-warning versus container-event separation. Real DSH GUI verification remains required.
+
+For isolated DSH QA only, launch the isolated DSH host process with both TMS_QA_PROFILE=1 and TMS_HOME set to a newly created dedicated directory. This selects a separate Keychain service for that directory and a separate follow-up SQLite database. Do not run authorization-clear or task-mutation tests against an ordinary DSH profile. Existing non-QA custom TMS_HOME behavior and normal Keychain service remain unchanged. Node unit tests use in-memory mock credential storage on all platforms.
+
+## 1.1.0-test.7
+Test-branch preview: compact conversation composer, on-demand query mode and model options, preserved draft and visible conversation on model changes, IME keyboard handling, and safer isolated QA. Automated regression: 30 tests. Native DSH acceptance and real-data coverage of the air-split and import-clearance scenarios remain pending; not a production release.

@@ -5,11 +5,13 @@ import {parseEnv} from 'node:util'
 import {createRequire} from 'node:module'
 import {createHash} from 'node:crypto'
 import {rpc} from './core.mjs'
-import {createAuth} from './auth.mjs'
+import {createAuth,runtimeStore} from './auth.mjs'
+const qaMode=process.env.TMS_QA_PROFILE==='1'
+if(qaMode&&!process.env.TMS_HOME)throw Error('QA 环境必须指定独立 TMS_HOME')
 const base=process.env.TMS_HOME||join(homedir(),'.jusgo-tms')
 const ai=join(base,'ai.env')
 const aiConfig=existsSync(ai)?parseEnv(readFileSync(ai,'utf8')):{}
-const auth=createAuth(base)
+const auth=createAuth(base,runtimeStore({explicitHome:qaMode?base:undefined,underNodeTest:!!process.env.NODE_TEST_CONTEXT||process.env.TMS_UNIT_TEST==='1'}))
 export const authAction=(name,a)=>name==='host_auth_status'?auth.status():name==='host_auth_update'?auth.update(a):name==='host_auth_disconnect'?auth.disconnect():null
 const config={}
 let db

@@ -16,12 +16,15 @@ tms_check:['按用户要求完成或重开本次检查，不修改物流状态',
 const uri='ui://jusgo/tms-v1.html'
 const tools=Object.entries(specs).map(([name,[description,inputSchema]])=>({name,description,inputSchema,annotations:{readOnlyHint:!['tms_follow','tms_check'].includes(name),destructiveHint:false},...(name==='tms_open'?{_meta:{ui:{resourceUri:uri},'openai/outputTemplate':uri}}:{})}))
 const fail=m=>{throw new Error(m)}
+const fieldNames={pol:'起运港',pod:'目的港',etd:'开船日期',ref:'业务编号',who:'跟进角色',what:'核实事项',when:'检查时间',kind:'单号类型',number:'业务单号',mode:'运输方式',page:'页码'}
+const validDate=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v
+
 async function run(name,a,env,user){
  if(!Object.hasOwn(specs,name))fail('未知工具')
  const s=specs[name][1]
- for(const k of s.required)if(a[k]==null||String(a[k]).trim()==='')fail('请补充 '+k)
+ for(const k of s.required)if(a[k]==null||String(a[k]).trim()==='')fail('请补充 '+(fieldNames[k]||'必要条件'))
  for(let [k,v] of Object.entries(a)){
- const t=s.properties[k];if(!Object.hasOwn(s.properties,k)||(t.type==='integer'?(!Number.isInteger(v)||v<0||v>9999):typeof v!==t.type)||v.length>t.maxLength||t.enum&&!t.enum.includes(v))fail('请核对 '+k)
+ const t=s.properties[k];if(!Object.hasOwn(s.properties,k)||(t.type==='integer'?(!Number.isInteger(v)||v<0||v>9999):typeof v!==t.type)||v.length>t.maxLength||t.enum&&!t.enum.includes(v))fail('请核对 '+(fieldNames[k]||'查询条件'))
  if(typeof v==='string')a[k]=v.trim()
  }
  if(name==='tms_chat')return chat(a,env,tools,(n,b)=>run(n,b,env,user))
@@ -30,15 +33,26 @@ async function run(name,a,env,user){
  if(!user)fail('请检查本机配置')
  const db=env.DB
  await db.prepare('CREATE TABLE IF NOT EXISTS tasks (owner TEXT,id TEXT,ref TEXT,who TEXT,what TEXT,due TEXT,done INTEGER,updated TEXT,PRIMARY KEY(owner,id))').run()
+ await db.prepare('CREATE TABLE IF NOT EXISTS task_events (owner TEXT,task_id TEXT,event_id TEXT,kind TEXT,at TEXT,PRIMARY KEY(owner,event_id))').run()
  let now=new Date().toISOString()
+ const event=async(id,kind)=>db.prepare('INSERT INTO task_events VALUES(?,?,?,?,?)').bind(user,id,crypto.randomUUID(),kind,now).run()
+
  if(name==='tms_follow'){
- if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(a.when)||!Number.isFinite(Date.parse(a.when+'+08:00')))fail('检查时间无效')
- await db.prepare('INSERT INTO tasks VALUES(?,?,?,?,?,?,0,?)').bind(user,crypto.randomUUID(),a.ref,a.who,a.what,a.when,now).run()
+ if(!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d$/.test(a.when)||!validDate(a.when.slice(0,10)))fail('检查时间无效')
+ let id=crypto.randomUUID()
+ await db.prepare('INSERT INTO tasks VALUES(?,?,?,?,?,?,0,?)').bind(user,id,a.ref,a.who,a.what,a.when,now).run()
+ await event(id,'created')
  }
- if(name==='tms_check'){let r=await db.prepare('UPDATE tasks SET done=?,updated=? WHERE owner=? AND id=?').bind(+a.done,now,user,a.id).run();if(!r.meta.changes)fail('未找到跟进记录')}
- return {rows:(await db.prepare('SELECT id,ref,who,what,due,done,updated FROM tasks WHERE owner=? ORDER BY done,due').bind(user).all()).results}
+ if(name==='tms_check'){
+ const existing=(await db.prepare('SELECT done FROM tasks WHERE owner=? AND id=?').bind(user,a.id).all()).results[0]
+ if(!existing)fail('未找到跟进记录')
+ if(existing.done!==+a.done){await db.prepare('UPDATE tasks SET done=?,updated=? WHERE owner=? AND id=?').bind(+a.done,now,user,a.id).run();await event(a.id,a.done?'completed':'reopened')}
  }
- if(name==='tms_schedule'&&(![a.pol,a.pod].every(x=>/^[A-Z]{2}[A-Z0-9]{3}$/.test(x))||a.pol===a.pod||!/^\d{4}-\d\d-\d\d$/.test(a.etd)||!Number.isFinite(Date.parse(a.etd))))fail('请核对起运港、目的港五字码及开船日')
+ const rows=(await db.prepare('SELECT id,ref,who,what,due,done,updated FROM tasks WHERE owner=? ORDER BY done,due').bind(user).all()).results
+ const events=(await db.prepare('SELECT task_id,kind,at FROM task_events WHERE owner=? ORDER BY at DESC, rowid DESC').bind(user).all()).results
+ return {rows:rows.map(r=>({...r,events:events.filter(e=>e.task_id===r.id).map(({kind,at})=>({kind,at}))}))}
+ }
+ if(name==='tms_schedule'&&(![a.pol,a.pod].every(x=>/^[A-Z]{2}[A-Z0-9]{3}$/.test(x))||a.pol===a.pod||!validDate(a.etd)))fail('请核对起运港、目的港五字码及开船日')
  return queryConnector(name,a,env)
 
 }
@@ -47,7 +61,7 @@ async function rpc(j,env,user){
  const error=(code,message)=>({id,jsonrpc:'2.0',error:{code,message}})
  const capabilities={tools:{},resources:{}}
  if(m==='server/discover')result={supportedVersions:['2026-07-28'],capabilities}
- else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-test.6'}}
+ else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-qa-candidate.8'}}
  else if(m==='ping')result={}
  else if(m==='tools/list')result={tools}
  else if(m==='resources/list')result={resources:[{uri,name:'JusGO TMS',mimeType:'text/html;profile=mcp-app'}]}

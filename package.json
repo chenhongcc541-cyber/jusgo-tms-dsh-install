@@ -1,6 +1,6 @@
 {
   "name": "@juslink/jusgo-v9-dsh",
-  "version": "1.1.0-test.6",
+  "version": "1.1.0-test.7",
   "description": "国际海空 TMS · 统一运输任务、履约追踪与异常决策",
   "type": "module",
   "license": "UNLICENSED",
@@ -42,6 +42,6 @@
     }
   },
   "scripts": {
-    "test": "node --test test.mjs host-regression.test.mjs auth.test.mjs"
+    "test": "node --test test.mjs host-regression.test.mjs auth.test.mjs full-scene.test.mjs"
   }
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const root=mkdtempSync(join(tmpdir(),'jusgo-v9-test-'))
 process.env.TMS_HOME=root
+process.env.TMS_UNIT_TEST='1'
 for (const k of ['JUSLINK_KEY','JUSGO_KEY','SKY_KEY','FOURPL_KEY','AI_KEY','AI_MODEL','AI_URL']) delete process.env[k]
 const {apply}=await import('./index.js')
 const {rpc}=await import('./core.mjs')
@@ -72,8 +73,8 @@ test('V9 UI uses connected ledger, task split, inline decision and matching embe
  vm.runInContext("nav=1;draw()",context);assert.doesNotMatch(app.innerHTML,/4PL|天眼|JusGO/);assert.match(app.innerHTML,/任务对话/);assert.match(app.innerHTML,/v9split/);assert.match(app.innerHTML,/业务查询/)
  vm.runInContext("chatCollapsed=true;draw()",context);assert.match(app.innerHTML,/v9split collapsed/);assert.match(app.innerHTML,/展开对话/)
  vm.runInContext("data.sky={rows:[{masterBillNo:'UNIT-TEST-001',milestoneName:'延误',polFiveCode:'CNSHA',podFiveCode:'USLAX'}],queriedAt:new Date().toISOString()};openRow('sky',0,2)",context)
- assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/时间 \/ 费用待核实/);assert.match(app.innerHTML,/确认跟进/)
- vm.runInContext("compare();returnContext()",context);assert.match(app.innerHTML,/UNIT-TEST-001/);assert.match(app.innerHTML,/异常核实与方案比选/)
+ assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/缺失时效及费用依据/);assert.match(app.innerHTML,/加入持续跟进/);vm.runInContext('selectedOption=1;editingFollow=true;draw()',context);assert.match(app.innerHTML,/确认跟进/)
+ await vm.runInContext("compare()",context);vm.runInContext("returnContext()",context);assert.match(app.innerHTML,/UNIT-TEST-001/);assert.match(app.innerHTML,/异常诊断与方案比选/)
  vm.runInContext("move(3)",context);assert.match(app.innerHTML,/跟进中心/);assert.match(app.innerHTML,/进行中/)
 })
 
