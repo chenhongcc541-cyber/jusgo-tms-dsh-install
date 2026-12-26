@@ -264,7 +264,7 @@ test('new unfiltered tool result clears the preceding bill and identifier type',
 })
 test('separates negative, resolved, conflicting and historical event evidence',()=>{
  const ui=make(()=>{})
- for(const [node,boxes,expected] of [['离港延误',[],'当前异常'],['延误已解除',[],'已恢复'],['未发生延误',[],'未见异常'],['',[],'证据不足'],['离港延误',['已还空','运输中'],'证据冲突'],['离港延误',['已还空'],'历史预警'],['离港延误',['未还空'],'当前异常'],['延误未解除',[],'当前异常'],['延误已解除',['运输异常'],'证据冲突']]){
+ for(const [node,boxes,expected] of [['离港延误',[],'当前异常'],['延误已解除',[],'已恢复'],['未发生延误',[],'未见异常'],['',[],'暂无节点'],['离港延误',['已还空','运输中'],'证据冲突'],['离港延误',['已还空'],'历史预警'],['离港延误',['未还空'],'当前异常'],['延误未解除',[],'当前异常'],['延误已解除',['运输异常'],'证据冲突']]){
   const r={milestoneName:node,boxes:boxes.map(milestoneName=>({milestoneName}))}
   assert.equal(ui.run('assessment('+JSON.stringify(r)+').label'),expected)
  }
