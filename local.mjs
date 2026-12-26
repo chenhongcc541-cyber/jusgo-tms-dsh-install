@@ -25,4 +25,4 @@ config.DB={prepare(sql){
  const stmt=db.prepare(sql);let args=[]
  return {bind(...values){args=values;return this},run(){return {meta:stmt.run(...args)}},all(){return {results:stmt.all(...args)}}}
 }}
-export const handle=j=>{const current=auth.config(),owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current},owner)}
+export const handle=(j,signal)=>{const current=auth.config(),owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current,...signal&&{QA_SIGNAL:signal}},owner)}

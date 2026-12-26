@@ -35,3 +35,34 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Verify actual rendering and interactions
         run: node --test qa/browser.test.mjs
+  native-dsh:
+    name: Official DSH Web host (Git install, isolated and keyless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+      DSH_HOME: ${{ runner.temp }}/jusgo-dsh-home
+      DSH_AGENTS_HOME: ${{ runner.temp }}/jusgo-dsh-agents
+      TMS_HOME: ${{ runner.temp }}/jusgo-tms-home
+      TMS_QA_PROFILE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install official pinned DSH CLI and package manager
+        run: npm install -g @deepseek-ai/dsh@0.3.0-rc.5 pnpm@11.28.5
+      - name: Install plugin from exact public Git commit
+        run: |
+          dsh --version
+          git config --global http.version HTTP/1.1
+          dsh plugin --profile web add "https://github.com/${GITHUB_REPOSITORY}.git#${GITHUB_SHA}"
+      - name: Install test-only browser tooling
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Launch and inspect real DSH host
+        run: node --test qa/native-dsh.test.mjs

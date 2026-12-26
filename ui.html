@@ -110,6 +110,20 @@ async function call(name,a={}){
  if(r?.isError)throw Error(r.content?.[0]?.text||'业务查询失败')
  return r?.structuredContent||JSON.parse(r?.content?.[0]?.text||'null')
 }
+// Only classify explicit unsupported business requests, not generic import routes.
+function unsupportedScene(question){
+ const q=String(question||'');
+ if(/进口放行|进口清关|海关放行|报关放行|放行回执|进口(?:报关|关务)[^。！？]{0,12}放行|清关(?:状态|进度|结果)|customs\s+clearance/i.test(q))return 'import'
+ if(/空运|航空运单|航空货运|航班|\b(?:MAWB|HAWB|AWB)\b|(?:^|[^\d])\d{3}[- ]\d{8}(?!\d)/i.test(q))return 'air'
+ return ''
+}
+const sceneNames={air:'空运分批',import:'进口放行'}
+function unavailableAnswer(scene){
+ return {answer:sceneNames[scene]+'的真实业务接口尚未接通，当前无法核实该业务。未执行实时查询，不代表没有记录，也不能使用海运数据替代。',trace:[],results:[],unavailable:scene}
+}
+
+let blockedScene=''
+function openBlocked(scene){if(!sceneNames[scene])return;blockedScene=scene;active=null;editingFollow=false;backContext=null;chatCollapsed=false;move(1)}
 let draft={},saving=false,err='',quick='',chosen='ai',chatNotice='',queryHint={},chatEpoch=0,viewEpoch=0,authEpoch=0,resetWork=false
 async function query(k,page=0){
  if(k==='schedule'&&!scheduleReady()){queryHint.schedule='请填写有效的起运港、目的港和开船日';draw();return null}queryHint[k]='';let nonce=progress[k]=(progress[k]||0)+1;loading[k]=true;errors[k]='';delete data[k];draw()
@@ -135,9 +149,9 @@ const businessStatus=r=>r.milestoneName||(!r.vessel&&(r.currentMilestoneCode||r.
 const visibleStatus=r=>historical(r)?displayStatus(r):businessStatus(r)
 function snapshotContext(){return {active,draft:{...draft},nav,type,selectedOption,args:JSON.parse(JSON.stringify(args)),data:{...data},decisionGoal,editingFollow}}
 function beginRelated(k,a){backContext=snapshotContext();args[k]={...args[k],...a};type=k;active=null;editingFollow=false;move(1);if(k==='schedule'&&scheduleReady()||k==='sky')return query(k);if(k==='schedule'){queryHint.schedule='当前单据缺少完整港口或开船日期，请补充后查询。';draw()}}
-function move(j){viewEpoch++;resetWork=true;nav=j;if(j===2&&type==='schedule'){active=null;type='sky'}draw();scrollTo(0,0)}
-function switchTo(k){type=k;active=null;err='';editingFollow=false;move(k==='schedule'?1:nav===2?2:1);if(k!=='schedule'&&!data[k]&&!loading[k])return query(k)}
-function openRow(k,j,n=1){
+function move(j){if(j!==1)blockedScene='';viewEpoch++;resetWork=true;nav=j;if(j===2&&type==='schedule'){active=null;type='sky'}draw();scrollTo(0,0)}
+function switchTo(k){blockedScene='';type=k;active=null;err='';editingFollow=false;move(k==='schedule'?1:nav===2?2:1);if(k!=='schedule'&&!data[k]&&!loading[k])return query(k)}
+function openRow(k,j,n=1){blockedScene='';
  let r=data[k].rows[j];active={k,r,time:data[k].queriedAt};type=k;err='';selectedOption=-1;decisionGoal='balance';editingFollow=false;recentKeys=[...new Set([rowKey(r,k),...recentKeys])].slice(0,30);if($('dialog')?.open)$('dialog').close()
  draft={ref:ref(r),who:'海运操作',what:advice(r),when:''};move(n)
 }
@@ -151,7 +165,7 @@ const field=(l,k,o='args[type]',t='text',hint='')=>`<label>${l}<input type="${t}
 const select=(list,on,v)=>`<select onchange="${on}">${Object.entries(list).map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join('')}</select>`
 function scheduleReady(){const a=args.schedule;return /^[A-Z]{2}[A-Z0-9]{3}$/.test(a.pol)&&/^[A-Z]{2}[A-Z0-9]{3}$/.test(a.pod)&&a.pol!==a.pod&&/^\d{4}-\d\d-\d\d$/.test(a.etd)&&Number.isFinite(Date.parse(a.etd))&&new Date(a.etd+'T00:00:00Z').toISOString().slice(0,10)===a.etd}
 function manualQuery(k,page=0){viewEpoch++;active=null;editingFollow=false;return query(k,page)}
-function lookup(){viewEpoch++;active=null;editingFollow=false;for(let k of Object.keys(args[type]))if(k!=='mode')args[type][k]=args[type][k].trim().toUpperCase();return query(type)}
+function lookup(){const scene=unsupportedScene(args[type]?.number);if(scene){openBlocked(scene);return}blockedScene='';viewEpoch++;active=null;editingFollow=false;for(let k of Object.keys(args[type]))if(k!=='mode')args[type][k]=args[type][k].trim().toUpperCase();return query(type)}
 let chats=[],busy=false,choices=[],modelIndex=0,historyStart=0
 const queryModes={ai:'AI 对话',sky:'主提单号',box:'箱号',booking:'订舱号','4pl':'运单号',schedule:'船期比选'}
 const queryPlaceholders={ai:'输入单号或描述业务问题…',sky:'输入主提单号…',box:'输入箱号…',booking:'输入订舱号…','4pl':'输入运单号…',schedule:'输入起运港、目的港及开船日…'}
@@ -219,13 +233,15 @@ async function converse(){
  const q=quick.trim()
  if(!q){chatNotice='请输入要查询的单号或业务问题';draw();return}
  if(/sk-[a-z0-9_-]{8,}/i.test(q)){quick='';chatNotice='请勿在聊天中输入密钥';draw();return}
+ const unsupported=unsupportedScene(q)||(blockedScene&&!/海运|船期|箱号|集装箱|海运运单|在途追踪|船公司/.test(q)&&!/^[A-Z]{4}\d{7}$/i.test(q)?blockedScene:'');if(unsupported){quick='';chats.push(['我',q],['提示',unavailableAnswer(unsupported).answer]);openBlocked(unsupported);return}
+ blockedScene='';
  const history=chats.slice(historyStart).slice(-4).map(x=>x.slice(0,2).join(' ')).join(' · ').slice(-2200)
  quick='';chatNotice='';busy=true;chats.push(['我',q]);if(nav!==1&&nav!==2)nav=1;chatCollapsed=false;const epoch=++chatEpoch,view=viewEpoch;draw()
  try{const identifier=q.toUpperCase().match(/(?:^|[^A-Z0-9-])([A-Z][A-Z0-9-]{5,35})(?=$|[^A-Z0-9-])/g)?.map(x=>x.trim().replace(/^[^A-Z0-9-]+/,'')).filter(isId)||[];if(isId(q)||identifier.length===1&&!/船期|比选|方案|费用|成本|比较/.test(q)){await directIdentifier(isId(q)?q.toUpperCase():identifier[0],epoch);return}let d=await call('chat',{question:q,history,modelIndex});if(epoch!==chatEpoch)return;syncResults(d.results,view,epoch);const hit=(d.results||[]).find(x=>x.data?.rows?.length);let reply=d.answer||'查询完成，请查看右侧业务信息。';const returned=Array.isArray(d.results)?d.results:[],failed=returned.some(x=>x.error||!Array.isArray(x.data?.rows)),claimsEmpty=/未(?:查到|查询到|找到)|无匹配|没有(?:匹配|找到)|零条|0\s*条/.test(reply);if(hit&&claimsEmpty)reply='已返回业务记录，请查看右侧查询结果。'+(hit.data.rows.length===1?'\n'+deterministicSummary(hit.data.rows[0]):'');if(failed&&!hit)reply='部分或全部业务查询失败，暂不能判断是否存在匹配记录。请检查右侧查询状态后重试。';else if(failed&&hit)reply+='\n另有部分来源查询失败，不能视为无记录。';else if(!returned.length&&claimsEmpty)reply='本次没有执行实时业务查询，无法确认是否存在匹配记录。请补充查询条件后重试。';chats.push(['AI',reply])}
  catch(e){if(epoch===chatEpoch)chats.push(['连接提示',e.message])}
  finally{if(epoch===chatEpoch){busy=false;draw()}}
 }
-function ask(){if(chosen==='ai')return converse();let q=quick.trim().toUpperCase();if(!q){chatNotice='请输入查询条件';draw();return}chatNotice='';if(chosen==='schedule'){let codes=q.match(/\b[A-Z]{2}[A-Z0-9]{3}\b/g)||[];Object.assign(args.schedule,{pol:codes[0]||'',pod:codes[1]||'',etd:q.match(/\d{4}-\d\d-\d\d/)?.[0]||today()});if(codes.length>=2)quick='';switchTo('schedule');if(codes.length>=2)lookup();else{queryHint.schedule='请在右侧补充起运港和目的港';draw()}return}
+function ask(){if(chosen==='ai')return converse();let q=quick.trim().toUpperCase();if(!q){chatNotice='请输入查询条件';draw();return}chatNotice='';const unsupported=unsupportedScene(q);if(unsupported){quick='';chats.push(['我',q],['提示',unavailableAnswer(unsupported).answer]);openBlocked(unsupported);return}blockedScene='';if(chosen==='schedule'){let codes=q.match(/\b[A-Z]{2}[A-Z0-9]{3}\b/g)||[];Object.assign(args.schedule,{pol:codes[0]||'',pod:codes[1]||'',etd:q.match(/\d{4}-\d\d-\d\d/)?.[0]||today()});if(codes.length>=2)quick='';switchTo('schedule');if(codes.length>=2)lookup();else{queryHint.schedule='请在右侧补充起运港和目的港';draw()}return}
  type=chosen==='4pl'?'4pl':'sky';args[type].number=q;if(type==='sky')args.sky.kind=chosen==='box'?'CONTAINER':chosen==='booking'?'BOOKING':'MASTER_BILL';nav=1;quick='';lookup()}
 function form(){return `<form class="inputs" onsubmit="event.preventDefault();lookup()">${type==='schedule'?field('起运港','pol','args[type]','text','五字码')+field('目的港','pod','args[type]','text','五字码')+field('开船日起四周','etd','args[type]','date')+field('船公司','carrier','args[type]','text','SCAC 可选')+'<label>运输方式'+select({all:'全部',direct:'直达',transit:'中转'},'args.schedule.mode=this.value',args.schedule.mode)+'</label>':(type==='sky'?'<label>单号类型'+select({MASTER_BILL:'主提单号',CONTAINER:'箱号',BOOKING:'订舱号'},'args.sky.kind=this.value;queryHint.sky=\'\';draw()',args.sky.kind)+'</label>':'')+field(type==='sky'?({MASTER_BILL:'主提单号',CONTAINER:'箱号',BOOKING:'订舱号'}[args.sky.kind]):'运单号','number','args[type]','text','留空查全部')}<button class="go" ${loading[type]?'disabled':''}>查询</button></form>${queryHint[type]?'<p class="field-error" role="status">'+esc(queryHint[type])+'</p>':''}`}
 function friendlyError(e){return String(e||'').replace(/请补充 pol/g,'请填写起运港').replace(/请补充 pod/g,'请填写目的港').replace(/请补充 etd/g,'请填写开船日期')}
@@ -239,8 +255,8 @@ function dashboard(){
  const due=tasks.filter(t=>!t.done), rows=businessRows().filter(x=>x.k!=='schedule').sort((a,b)=>Number(risk(b.r))-Number(risk(a.r))), riskRows=rows.filter(x=>risk(x.r));
  const connected=['4pl','sky'].filter(k=>data[k]).length
  return `<div class="hello">${skyArt()}<div class="date6">${today()}　·　国际海空 TMS</div><h1>今天有哪些运输任务？</h1><p>${connected?'<b>'+esc(String(rows.length))+' 条</b> 当前已加载业务 · '+riskRows.length+' 条可识别风险 · '+due.length+' 项待跟进':'业务连接尚未就绪，连接后查看运输任务、履约进度与风险。'}</p></div>
- <div class="ask6">${composerV9()}<div class="pills">${B('4pl','海运履约','ship')+B('sky','在途追踪','grid')+B('schedule','船期比选','cal')+B('refresh','刷新业务','clock')}</div></div>
- <div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><small>实时业务 · 授权范围</small></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${ledger(rows)}</section>
+ <div class="ask6">${composerV9()}<div class="pills">${B('4pl','海运履约','ship')+B('air','空运分批','air')+B('schedule','船期比选','cal')+B('import','进口放行','doc')}</div></div>
+ <div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${ledger(rows)}</section>
  <section class="block6 next6"><div class="bar"><div class="row">${star(22)}<h2>优先行动</h2></div>${btn('全部跟进','move(3)')}</div>${riskRows.slice(0,4).map(({r,k,j})=>`<div class="urgent"><div class="bar"><b>${val(visibleStatus(r))}</b><small class="orange">待核实</small></div><small>${val(ref(r))}</small><p>${advice(r)}</p>${btn('核对异常',"openRow('"+k+"',"+j+",2)")}</div>`).join('')||(connected===2?'<div class="v9empty compact">当前查询范围暂无可识别风险。</div>':'<div class="v9empty compact">'+ico('alert',23)+'<b>等待业务连接</b><small>数据尚未获取，不代表没有异常。</small><button type="button" data-a="info" class="link">连接智链</button></div>')}<h3>近期跟进</h3>${due.slice(0,3).map(x=>'<p>'+val(x.ref)+' · '+val(x.due)+'</p>').join('')||'<small>暂无待检查事项</small>'}</section></div>`
 }
 function related(){if(!active?.r.masterBill)return;return beginRelated('sky',{number:active.r.masterBill,kind:'MASTER_BILL'})}
@@ -274,7 +290,7 @@ function draw(){
  const talk=document.querySelector('.talk'),work=document.querySelector('.v9work');if(talk)talk.scrollTop=nearBottom?talk.scrollHeight:talkScroll;if(work)work.scrollTop=resetWork?0:workScroll;resetWork=false;
 }
 function refresh(){if(nav===0){args.sky={number:'',kind:'MASTER_BILL'};args['4pl']={number:''}}return Promise.all(['4pl','sky','tasks'].map(k=>query(k)))}
-document.onclick=e=>{let k=e.target.closest('[data-a]')?.dataset.a;if(!k)return;if(k==='theme')document.body.classList.toggle('dark');else if(k==='refresh'){viewEpoch++;refresh()}else if(k==='recent'||k==='favorites'){let d=$('dialog');d.innerHTML='<h2>'+(k==='recent'?'本轮历史任务':'本轮收藏')+'</h2>'+ledger(businessRows().filter(x=>k==='recent'?recentKeys.includes(rowKey(x.r,x.k)):favorites.has(rowKey(x.r,x.k))),true)+'<form method="dialog"><button class="go">关闭</button></form>';d.showModal()}else if(k==='info'){openAuth()}else switchTo(k)}
+document.onclick=e=>{let k=e.target.closest('[data-a]')?.dataset.a;if(!k)return;if(k==='theme')document.body.classList.toggle('dark');else if(k==='refresh'){viewEpoch++;refresh()}else if(k==='recent'||k==='favorites'){let d=$('dialog');d.innerHTML='<h2>'+(k==='recent'?'本轮历史任务':'本轮收藏')+'</h2>'+ledger(businessRows().filter(x=>k==='recent'?recentKeys.includes(rowKey(x.r,x.k)):favorites.has(rowKey(x.r,x.k))),true)+'<form method="dialog"><button class="go">关闭</button></form>';d.showModal()}else if(k==='info'){openAuth()}else if(sceneNames[k])openBlocked(k);else switchTo(k)}
 
 
 let authState={configured:{},remember:false,rememberAvailable:false},authBusy=false,authPreview=false
@@ -286,9 +302,28 @@ function authField(k){return '<label class="auth-field"><span>'+authSlots[k]+' <
 function openAuth(){
  const d=$('dialog');const configured=Object.values(authState.configured).some(Boolean)
  d.innerHTML='<div class="bar"><h2>连接智链</h2><span class="status">'+(configured?(data.sky||data['4pl']||data.schedule?'业务接口已响应':'授权已保存，待业务验证'):'未连接')+'</span></div><p class="sub">授权一次，在当前权限范围内查询运输业务。安装插件不需要 Git 授权。</p>'+(authPreview?'<p class="orange">视觉预览 · 不接受真实密钥，不执行授权操作。</p>':'')+'<form id="auth-form" onsubmit="event.preventDefault();submitAuth()">'+authField('JUSLINK_KEY')+'<small>默认授权用于未设置独立 API Key 的数据源。</small><details class="auth-details"><summary>高级授权设置</summary><p class="sub">仅在数据来源授权不同时设置，独立授权优先于默认授权。</p>'+['FOURPL_KEY','SKY_KEY','JUSGO_KEY'].map(authField).join('')+'</details><label class="auth-clear"><input id="auth-remember" type="checkbox" '+((authState.remember||!configured&&authState.rememberAvailable)?'checked':'')+' '+(!authState.rememberAvailable||authPreview?'disabled':'')+'> 在此设备记住授权'+(!authState.rememberAvailable?'（当前仅支持会话内保存）':'（系统钥匙串）')+'</label><p id="auth-error" class="orange" role="status"></p><div class="bar auth-footer">'+(configured?btn('断开连接','disconnectAuth()','link'):'<span></span>')+'<div class="row">'+btn('取消',"$('dialog').close()",'btn')+'<button class="primary" type="submit" '+(authPreview?'disabled':'')+'>保存并验证</button></div></div></form>'
- d.showModal()
+ d.innerHTML+='<div class="diagnostic-link">'+btn('运行自动诊断','openDiagnostic()','link')+'</div>';d.showModal()
 }
+
+let diagnosticNonce=0,diagnosticRunning=false
+async function openDiagnostic(){
+ if(diagnosticRunning)return
+ const d=$('dialog');const nonce=++diagnosticNonce
+ d.innerHTML='<div id="diagnostic-report"><div class="bar"><h2>运行诊断</h2>'+btn('关闭',"$('dialog').close()","link")+'</div><p class="sub" role="status">正在检查授权内的只读业务查询和当前 DSH 模型。不会修改业务或跟进记录。</p></div>'
+ if(!d.open)d.showModal()
+ diagnosticRunning=true
+ try{
+  const r=await window.hostCall({name:'host_verify',arguments:{}})
+  if(nonce!==diagnosticNonce||!d.open||!$('#diagnostic-report'))return
+  const report=r?.structuredContent
+  if(r?.isError||!Array.isArray(report?.checks))throw Error('诊断未成功，请检查宿主连接')
+  $('#diagnostic-report').innerHTML='<div class="bar"><h2>运行诊断</h2>'+btn('关闭',"$('dialog').close()","link")+'</div><small>'+esc(report.version||'')+' · '+esc(report.platform||'')+' · '+esc(val(report.checkedAt))+'</small><p class="sub">'+esc(report.scope||'')+'</p><div class="diagnostic-results">'+report.checks.map(c=>'<div class="diagnostic-row"><div><b>'+esc(c.name)+'</b><small>'+esc(c.reason)+(Number.isInteger(c.count)?' · '+c.count+' 条':'')+'</small></div><span class="status '+(c.status==='pass'?'ok':'')+'">'+({pass:'通过',fail:'失败',blocked:'待核实'}[c.status]||'待核实')+'</span></div>').join('')+'</div><p class="sub">未完成的验收仍为待核实，不代表业务不存在。</p>'
+ }catch(e){if(nonce===diagnosticNonce&&d.open&&$('#diagnostic-report'))$('#diagnostic-report').innerHTML='<h2>运行诊断</h2><p role="status">诊断未成功，请检查宿主连接。</p>'+btn('关闭',"$('dialog').close()","link")}
+ finally{diagnosticRunning=false}
+}
+
 function resetAuthorizedContext(){
+ blockedScene='';diagnosticNonce++;
  for(const k of Object.keys(progress))progress[k]++;
  authEpoch++;viewEpoch++;chatEpoch++;data={};active=null;tasks=[];chats=[];historyStart=0;busy=false;saving=false;loading={};errors={};queryHint={};chatNotice='';quick='';err='';draft={};backContext=null;recentKeys=[];favorites.clear();selectedOption=-1;editingFollow=false;ledgerFilter=0;trackFilter=0;args={sky:{number:'',kind:'MASTER_BILL'},'4pl':{number:''},schedule:{pol:'',pod:'',etd:today(),carrier:'',mode:'all'}};move(0)
 }
@@ -313,7 +348,8 @@ function composerV9(){
  return `<form class="composer v9composer compact-composer" onsubmit="event.preventDefault();ask()"><textarea id="q" rows="2" aria-label="业务问题" oninput="quick=this.value" onkeydown="composerKey(event)" maxlength="1200" placeholder="${queryPlaceholders[chosen]||queryPlaceholders.ai}">${esc(quick)}</textarea><div class="composer-toolbar"><button type="button" class="composer-settings" aria-label="查询方式与模型设置" title="${esc(modeLabel+(modelLabel?' · '+modelLabel:''))}" onclick="openComposerPrefs()" ${busy?'disabled':''}>${ico('gear',15)}<span class="mode-label">${esc(chipLabel)}</span>${modelLabel?'<span class="model-label">'+esc(modelLabel.replace('跟随 DSH 当前会话','跟随会话'))+'</span>':''}<span class="pref-chevron">⌄</span></button><button type="submit" class="send primary" aria-label="发送" title="发送（Enter）" ${busy?'disabled':''}>${ico('up',19)}</button></div>${chatNotice?'<p class="field-error" role="status">'+esc(chatNotice)+'</p>':''}</form>`
 }
 function returnContext(){if(!backContext)return;({active,draft,nav,type,selectedOption,args,data,decisionGoal,editingFollow}=backContext);backContext=null;for(const k of Object.keys(progress)){if(k!=='tasks'){progress[k]++;loading[k]=false}}viewEpoch++;resetWork=true;draw()}
-function taskWorkspace(){return `<div class="history task-history"><div class="row">${['4pl','sky','schedule'].map(k=>btn(keyNames[k],"switchTo('"+k+"')",type===k?'active':'')).join('')}</div><div class="grow"></div>${backContext?btn('返回原业务','returnContext()','link'):''}${btn(chatCollapsed?'展开对话':'收起对话','chatCollapsed=!chatCollapsed;draw()','link')}</div><div class="split v9split ${chatCollapsed?'collapsed':''}"><section class="chat task-chat" ${chatCollapsed?'hidden':''}><div class="bar"><h3>任务对话</h3>${btn('新对话','resetChat()')}</div><div class="talk">${chats.length?chats.slice(-12).map(([who,msg,src])=>`<div class="conversation ${who==='我'?'mine':''}"><small>${esc(who)}</small>${who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>'}</div>`).join(''):'<div class="v9empty compact">'+ico('chat',24)+'<b>从当前业务开始</b><small>询问运输节点、预计到达时间、船期或异常影响。</small></div>'}${busy?'<div class="conversation pending-chat" role="status">正在查询并整理…</div>':''}</div>${composerV9()}</section><section class="work v9work"><div class="canvas"><div class="bar workspace-title"><div><small>${nav===2?'异常决策':'履约追踪'}</small><h2>${active?val(ref(active.r)):keyNames[type]}</h2></div>${active?btn('返回业务列表','active=null;editingFollow=false;draw()'):btn('刷新', "manualQuery('"+type+"')")}</div>${active?'<section class="box detail6">'+detail()+'</section>':`<section class="box"><div class="bar"><h3>业务查询</h3><small>UAT · 授权范围</small></div>${form()}</section><section class="box"><div class="bar"><h3>${nav===2?'异常待核实':'查询结果'}</h3><small>${data[type]?'实时查询结果':'未获取数据'}</small></div>${list(type)}</section>`}</div></section></div>`}
+function blockedWorkspace(){return '<section class="box"><div class="bar"><h3>业务查询</h3><span class="status">接口待接通</span></div><div class="v9empty">'+ico(blockedScene==='air'?'air':'doc',30)+'<b>暂不能查询真实'+sceneNames[blockedScene]+'数据</b><small>'+esc(unavailableAnswer(blockedScene).answer)+'</small></div></section>'}
+function taskWorkspace(){return `<div class="history task-history"><div class="row">${['4pl','sky','schedule'].map(k=>btn(keyNames[k],"switchTo('"+k+"')",!blockedScene&&type===k?'active':'')).join('')}</div><div class="grow"></div>${backContext?btn('返回原业务','returnContext()','link'):''}${btn(chatCollapsed?'展开对话':'收起对话','chatCollapsed=!chatCollapsed;draw()','link')}</div><div class="split v9split ${chatCollapsed?'collapsed':''}"><section class="chat task-chat" ${chatCollapsed?'hidden':''}><div class="bar"><h3>任务对话</h3>${btn('新对话','resetChat()')}</div><div class="talk">${chats.length?chats.slice(-12).map(([who,msg,src])=>`<div class="conversation ${who==='我'?'mine':''}"><small>${esc(who)}</small>${who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>'}</div>`).join(''):'<div class="v9empty compact">'+ico('chat',24)+'<b>从当前业务开始</b><small>询问运输节点、预计到达时间、船期或异常影响。</small></div>'}${busy?'<div class="conversation pending-chat" role="status">正在查询并整理…</div>':''}</div>${composerV9()}</section><section class="work v9work"><div class="canvas"><div class="bar workspace-title"><div><small>${nav===2?'异常决策':'履约追踪'}</small><h2>${blockedScene?sceneNames[blockedScene]:active?val(ref(active.r)):keyNames[type]}</h2></div>${blockedScene?btn('返回工作台','move(0)'):active?btn('返回业务列表','active=null;editingFollow=false;draw()'):btn('刷新', "manualQuery('"+type+"')")}</div>${blockedScene?blockedWorkspace():active?'<section class="box detail6">'+detail()+'</section>':`<section class="box"><div class="bar"><h3>业务查询</h3><small>UAT · 授权范围</small></div>${form()}</section><section class="box"><div class="bar"><h3>${nav===2?'异常待核实':'查询结果'}</h3><small>${data[type]?'实时查询结果':'未获取数据'}</small></div>${list(type)}</section>`}</div></section></div>`}
 function centerV9(){let filtered=tasks.filter(t=>trackFilter===0||trackFilter===1&&!t.done||trackFilter===2&&t.done);return `<div class="bar"><h1>跟进中心</h1><div class="row">${btn('刷新记录',"query('tasks')")}${btn('从异常添加跟进','active=null;move(2)','primary')}</div></div><p class="sub">北京时间 · 完成本次检查不会直接解除业务风险。</p><section class="block6 board6"><div class="nav ledger-tabs">${['全部','进行中','已完成'].map((t,j)=>btn(t,'trackFilter='+j+';draw()',trackFilter===j?'chosen':'')).join('')}</div><p class="orange">${esc(err||errors.tasks||'')}</p>${loading.tasks?'正在读取…':filtered.map(t=>`<article class="box follow-record"><div class="bar"><div><b>${val(t.ref)}</b><small>${val(t.who)} · ${val(t.due)}</small></div><span class="status ${t.done?'ok':''}">${t.done?'已检查':'待检查'}</span></div><p>${val(t.what)}</p>${t.events?.length?'<div class="follow-events">'+t.events.map(e=>'<div><small>'+val(e.at?new Date(e.at).getTime():null)+'</small><span>'+esc(({created:'已保存跟进计划',completed:'完成本次检查',reopened:'重新打开检查'})[e.kind]||'记录更新')+'</span></div>').join('')+'</div>':''}<div class="bar"><small>本机跟进 · 最近更新 ${val(t.updated?new Date(t.updated).getTime():null)}</small>${btn(t.done?'重新打开':'完成本次检查',"saveTask('"+t.id+"',"+!t.done+")",t.done?'btn':'primary')}</div></article>`).join('')||'<div class="v9empty">暂无跟进记录</div>'}</section>`}
 
 draw()
@@ -397,3 +433,4 @@ button.go:hover,button.primary:hover,button.send:hover{background:#153da9!import
  .option-row>div:last-child{grid-column:2}
 }
 </style></body></html>
+<style>.diagnostic-link{border-top:1px solid var(--line);margin-top:16px;padding-top:12px}.diagnostic-results{display:grid;gap:4px;margin-top:10px}.diagnostic-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.diagnostic-row>div{min-width:0}.diagnostic-row .status{flex:none;white-space:nowrap}</style>

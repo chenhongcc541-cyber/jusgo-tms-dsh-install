@@ -15,6 +15,10 @@
    }catch{list[0].label+='（等待会话）'}
    list.push({label:'独立模型 · 本机配置',external:true})
    async function send(p){
+    if(p.name==='host_verify'){
+     let m;try{m=(await load()).current}catch{}
+     p={name:'host_verify',arguments:m?{provider:m.provider,model:m.model}:{}}
+    }
     if(p.name==='tms_chat'){
      let {modelIndex,question,history}=p.arguments
      let c=list[modelIndex]

@@ -1,0 +1,58 @@
+// Actual published DSH RC.5 Web host in a disposable, credential-free CI environment.
+// No production services are contacted, no real model or business claims are verified.
+import {spawn} from 'node:child_process'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {chromium} from 'playwright'
+const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version
+test('native DSH Git installation, authenticated host route, native tool registry and client panel', {timeout:180000},async()=>{
+ assert.ok(process.env.CI&&process.env.DSH_HOME&&process.env.TMS_QA_PROFILE==='1','isolated CI only')
+ const dir=mkdtempSync(join(tmpdir(),'jusgo-native-dsh-'))
+ const env={...process.env,DSH_TELEMETRY_DISABLED:'1'}
+ // Never expose business/model/runner credentials to the test DSH process.
+ for(const k of Object.keys(env))if(/(?:TOKEN|SECRET|PASSWORD|API_KEY|JUSLINK_KEY|FOURPL_KEY|SKY_KEY|JUSGO_KEY|AI_KEY)/i.test(k))delete env[k]
+ const child=spawn('dsh',['--profile','web','--no-open','--host','127.0.0.1','--port','0'],{cwd:dir,env,stdio:['ignore','pipe','pipe']})
+ let stdout='',stderr='',browser
+ child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');child.stdout.on('data',s=>stdout+=s);child.stderr.on('data',s=>stderr+=s)
+ const safe=s=>String(s).replace(/https?:\/\/127\.0\.0\.1[^\s"'<>]*/g,'[local DSH URL]').replace(/(token|secret|password|api[_ -]?key)([=: ]+)[^\s,]+/gi,'$1$2[redacted]')
+ try{
+  const started=Date.now()
+  let url
+  while(Date.now()-started<90000){
+   const match=/dsh web: (http:\/\/[^\s]+)/u.exec(stdout)
+   if(match){url=match[1];break}
+   if(child.exitCode!==null)throw Error('DSH exited before readiness: '+safe(stderr).slice(-3000))
+   await new Promise(r=>setTimeout(r,500))
+  }
+  assert.ok(url,'DSH startup not confirmed: '+safe(stderr).slice(-3000))
+  browser=await chromium.launch({headless:true})
+  const page=await browser.newPage({viewport:{width:1200,height:820}})
+  await page.goto(url,{waitUntil:'domcontentloaded'})
+  const base=new URL(url).origin
+  const res=await page.request.post(base+'/api/jusgo.v9',{headers:{'x-jusgo-v9':'1','origin':base},data:{name:'host_verify',arguments:{}}})
+  assert.equal(res.status(),200,'plugin route did not load')
+  const {structuredContent:report}=await res.json()
+  assert.ok(report,'host diagnostic missing')
+  assert.equal(report.version,version);assert.equal(report.platform,process.platform)
+  assert.equal(report.overall,'blocked')
+  assert.equal(report.checks.find(c=>c.name==='空运分批')?.status,'blocked')
+  assert.equal(report.checks.find(c=>c.name==='进口放行')?.status,'blocked')
+  assert.equal(report.checks.find(c=>c.name==='DSH Agent 自动诊断工具')?.status,'pass','native Agent tool not registered')
+  console.log('DSH actual host loaded plugin '+version+'; native tool registration confirmed; no business or model credentials supplied.')
+  const panel=page.getByRole('button',{name:'国际海空 TMS V9',exact:true}).or(page.locator('[title="国际海空 TMS V9"]')).first()
+  await panel.click({timeout:45000})
+  const frame=page.frameLocator('iframe[title="JusGO V9"]')
+  await frame.getByRole('heading',{name:'今天有哪些运输任务？'}).waitFor({timeout:20000})
+  await frame.getByRole('button',{name:'空运分批',exact:true}).click()
+  await frame.getByText('暂不能查询真实空运分批数据').waitFor()
+  await frame.getByRole('button',{name:'返回工作台',exact:true}).click()
+  await frame.getByRole('button',{name:'进口放行',exact:true}).click()
+  await frame.getByText('暂不能查询真实进口放行数据').waitFor()
+  console.log('Actual DSH Web client loaded, both unavailable scene entry flows verified.')
+ }finally{
+  await browser?.close();child.kill('SIGTERM');rmSync(dir,{recursive:true,force:true})
+ }
+})

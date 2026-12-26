@@ -1,3 +1,5 @@
+import {verify} from './verify.mjs'
+import {unsupportedScene,unavailableAnswer} from './capabilities.mjs'
 import {queryConnector} from './connector.mjs'
 import {chat} from './chat.mjs'
 import {readFileSync} from 'node:fs'
@@ -6,6 +8,7 @@ const HTML=readFileSync(new URL('./ui.html',import.meta.url),'utf8')
 const str={type:"string",maxLength:100},page={type:"integer",minimum:0,maximum:9999},schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false})
 const specs={
 tms_chat:['仅用户明确要求转交已配置的独立模型时使用，普通 DSH 对话直接调用物流工具',{type:'object',properties:{question:{type:'string',maxLength:1200},history:{type:'string',maxLength:2400}},required:['question'],additionalProperties:false}],
+tms_verify:['只读自动诊断：检查当前已授权业务接口，返回状态及数量，不返回单据明细、不修改业务或跟进记录',schema({})],
 tms_open:['打开国际海空 TMS V9 实时工作台',schema({})],
 tms_4pl:['4PL UAT 货主海运运单。number 为运单号，空查列表，page 从 0 开始',schema({number:str,page})],
 tms_sky:['天眼 UAT 海运订阅，按主提单号、订舱号或箱号查。空查列表',schema({number:str,kind:{type:'string',enum:['MASTER_BILL','CONTAINER','BOOKING']},page})],
@@ -28,7 +31,9 @@ async function run(name,a,env,user){
  const t=s.properties[k];if(!Object.hasOwn(s.properties,k)||(t.type==='integer'?(!Number.isInteger(v)||v<0||v>9999):typeof v!==t.type)||v.length>t.maxLength||t.enum&&!t.enum.includes(v))fail('请核对 '+(fieldNames[k]||'查询条件'))
  if(typeof v==='string')a[k]=v.trim()
  }
- if(name==='tms_chat')return chat(a,env,tools,(n,b)=>run(n,b,env,user))
+ if(name==='tms_verify')return verify((n,b)=>run(n,b,env,user),{version:VERSION,signal:env.QA_SIGNAL})
+ if(name==='tms_chat'){const scene=unsupportedScene(a.question);if(scene)return unavailableAnswer(scene);return chat(a,env,tools,(n,b)=>run(n,b,env,user))}
+ if(['tms_sky','tms_4pl'].includes(name)&&a.number&&unsupportedScene(a.number))fail('当前业务真实接口尚未接通，不能使用海运数据替代')
  if(name==='tms_open')return {message:'请在 DSH 侧栏打开国际海空 TMS V9 工作台。'}
  if(['tms_follow','tms_check','tms_tasks'].includes(name)){
  if(!user)fail('请检查本机配置')
@@ -69,7 +74,7 @@ async function rpc(j,env,user){
  else if(m==='resources/read'&&p.uri===uri)result={contents:[{uri,mimeType:'text/html;profile=mcp-app',text:HTML.replace('let embedded=false','let embedded=true')}]}
  else if(m==='tools/call'){
  try{const data=await run(p.name,p.arguments||{},env,user);result={structuredContent:data,content:[{type:'text',text:JSON.stringify(data)}]}}
- catch(e){result={isError:true,content:[{type:'text',text:/^(请|未|尚未|UAT|服务端|检查)/.test(e.message)?e.message:'操作失败，请检查服务连接'}]}}
+ catch(e){result={isError:true,content:[{type:'text',text:/^(请|未|尚未|UAT|服务端|检查|当前业务)/.test(e.message)?e.message:'操作失败，请检查服务连接'}]}}
  }else return error(-32601,'Method not found')
  return {id,jsonrpc:'2.0',result:{resultType:'complete',ttlMs:0,cacheScope:'private',...result}}
 }

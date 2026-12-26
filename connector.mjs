@@ -32,7 +32,7 @@ export async function queryConnector(name,a,env){
   if(Object.entries(rule.when||{}).every(([k,v])=>params[k]===v))Object.assign(template,rule.body)
  }
  const body=bodyValue(template,params)
- const r=await fetch(url,{method:'POST',redirect:'error',headers:{...c.headers,Authorization:'Bearer '+secret,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)}).catch(()=>fail('服务端连接失败或超时'))
+ const r=await fetch(url,{method:'POST',redirect:'error',headers:{...c.headers,Authorization:'Bearer '+secret,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:env.QA_SIGNAL?AbortSignal.any([env.QA_SIGNAL,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000)}).catch(()=>fail('服务端连接失败或超时'))
  if(!r.ok)fail('服务端 HTTP '+r.status)
  const o=await r.json().catch(()=>fail('服务端未返回 JSON'))
  const data=get(o,c.rowsPath)

@@ -38,7 +38,7 @@ test('Generic connector plumbing with synthetic transport response',async()=>{
 })
 test('MCP protocol metadata and follow-up complete/reopen',async()=>{
  const {handle}=await import('./local.mjs')
- const {result}=await handle({method:'tools/list',id:1});assert.equal(result.tools.length,8);assert.equal(result.cacheScope,'private')
+ const {result}=await handle({method:'tools/list',id:1});assert.equal(result.tools.length,9);assert.equal(result.cacheScope,'private')
  const call=async(name,arguments_)=> (await handle({method:'tools/call',params:{name,arguments:arguments_}})).result
  let item=(await call('tms_follow',{ref:'UNIT-TEST',who:'test',what:'test',when:'2027-01-01T12:00'})).structuredContent.rows[0]
  for(const done of [true,false])assert.equal((await call('tms_check',{id:item.id,done})).structuredContent.rows[0].done,+done)
@@ -133,4 +133,41 @@ test('AI query result updates same business workspace and rejects contradictory 
  vm.runInContext(readFileSync(new URL('./ui.html',import.meta.url),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1],ctx)
  await vm.runInContext("quick='请查询这票货的最新进度';nav=1;type='schedule';converse()",ctx)
  assert.match(app.innerHTML,/TSTX1234567890/);assert.match(app.innerHTML,/已返回业务记录/);assert.doesNotMatch(app.innerHTML,/未找到记录/)
+})
+
+test('unsupported real scenarios are identified before either model or ocean query',async()=>{
+ const {answer}=await import('./host.mjs')
+ const {unsupportedScene}=await import('./capabilities.mjs')
+ assert.equal(unsupportedScene('进口海运货物查船期'),'')
+ for(const [q,scene] of [['空运分批 QA-110011','air'],['123-12345678','air'],['进口放行 QA-110011','import']]){
+  const llm={isModelInCatalog(){throw Error('must not ask model')}}
+  assert.equal((await answer(llm,{question:q})).unavailable,scene)
+  const {result}=await rpc({method:'tools/call',params:{name:'tms_chat',arguments:{question:q}}},{},'test')
+  assert.equal(result.structuredContent.unavailable,scene);assert.deepEqual(result.structuredContent.results,[])
+ }
+ const {result}=await rpc({method:'tools/call',params:{name:'tms_sky',arguments:{number:'123-12345678'}}},{},'test')
+ assert.match(result.content[0].text,/不能使用海运数据替代/)
+})
+test('diagnostic invokes bounded read-only queries and redacts actual identifiers and error messages',async()=>{
+ const {verify}=await import('./verify.mjs')
+ const calls=[],ship='QA-PRIVATE-SHIP',bill='QA-PRIVATE-BILL'
+ const report=await verify(async(n,a)=>{
+  calls.push([n,a])
+  if(n==='tms_4pl')return {rows:[{shipmentNo:ship,private:'QA-SECRET'}]}
+  if(n==='tms_sky')return {rows:[{masterBillNo:bill,polFiveCode:'CNSHA',podFiveCode:'USLAX'}]}
+  throw Error('QA-SECRET')
+ },{version:'qa',platform:'darwin',now:new Date('2027-01-01T00:00:00Z')})
+ assert.equal(calls.length,5);assert.ok(calls.every(([n])=>['tms_4pl','tms_sky','tms_schedule'].includes(n)))
+ assert.equal(report.overall,'blocked');assert.equal(report.checks.filter(c=>c.status==='pass').length,4);assert.equal(report.checks.filter(c=>c.status==='fail').length,1)
+ assert.doesNotMatch(JSON.stringify(report),/QA-PRIVATE|QA-SECRET|CNSHA|USLAX/)
+ assert.equal(report.checks.find(c=>c.name==='进口放行').status,'blocked')
+})
+test('host verification is explicitly triggered and sends only neutral model connection probe',async()=>{
+ let route,request
+ apply({connection:{fetch:{register:r=>route=r}},llm:{isModelInCatalog:async()=>true,async *stream(r){request=r;yield {type:'text-delta',text:'JUSGO_QA_OK'};yield {type:'finish',reason:{kind:'stop'}}}}})
+ const res=await route.fetch(new Request('https://local.invalid/api/jusgo.v9',{method:'POST',headers:{'x-jusgo-v9':'1','content-type':'application/json'},body:JSON.stringify({name:'host_verify',arguments:{provider:'test',model:'test'}})}))
+ const {structuredContent:r}=await res.json()
+ assert.equal(r.platform,process.platform);assert.equal(r.overall,'blocked');assert.equal(r.checks.find(c=>c.name==='DSH 当前模型').status,'pass');assert.equal(r.checks.at(-1).status,'blocked')
+ assert.equal(request.messages[0].content[0].text,'仅回复 JUSGO_QA_OK，不输出其他内容。')
+ assert.ok(r.checks.some(c=>c.status==='fail'))
 })

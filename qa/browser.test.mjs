@@ -22,6 +22,7 @@ async function newPanel(browser,width,height){
   const result=rows=>({structuredContent:{rows,total:rows.length,pages:1,page:0,queriedAt:new Date().toISOString()}})
   const init=async p=>{
    records.push({name:p.name,args:p.arguments})
+   if(p.name==='host_verify')return {structuredContent:{version:'QA',platform:'synthetic',scope:'合成测试诊断',checks:[{name:'空运分批',status:'blocked',reason:'真实接口契约未核实'},{name:'DSH 当前模型',status:'pass',reason:'合成回执'}]}}
    if(p.name==='host_auth_status')return {structuredContent:{configured:{JUSLINK_KEY:true},remember:true,rememberAvailable:true}}
    if(p.name==='tms_sky')return result(!p.arguments.number||[f.track.masterBillNo,...f.track.boxes.map(b=>b.containerNo)].includes(p.arguments.number)?[f.track]:[])
    if(p.name==='tms_4pl')return result(!p.arguments.number||p.arguments.number===f.row.shipmentNo?[f.row]:[])
@@ -72,7 +73,7 @@ test('actual Chromium: V9 four workspaces in desktop, narrow and short host size
    const {page,errors}=await newPanel(browser,w,h)
    for(const dark of [false,true]){
     if(dark)await page.locator('[aria-label="明暗"]').click()
-    for(const state of ['home','tracking','detail','decision','follow','schedule']){
+    for(const state of ['home','tracking','detail','decision','follow','schedule','air','import']){
      // Navigate using the exposed workflow state transitions; click-driven main flow tested separately.
      await page.evaluate(state=>{
       if(state==='home')move(0)
@@ -81,6 +82,7 @@ test('actual Chromium: V9 four workspaces in desktop, narrow and short host size
       if(state==='decision'){openRow('sky',0,2);selectedOption=0;editingFollow=true;draw()}
       if(state==='follow')move(3)
       if(state==='schedule')switchTo('schedule')
+      if(state==='air'||state==='import')openBlocked(state)
      },state)
      const errors=await inspectLayout(page,state!=='follow')
      for(const detail of errors)issues.push({width:w,height:h,theme:dark?'dark':'light',state,detail})
@@ -127,6 +129,27 @@ test('actual Chromium: compact composer, mode/model settings, detail, decision, 
   await page.waitForFunction(()=>document.querySelector('.follow-record')?.innerText.includes('重新打开'))
   await button('重新打开').first().click()
   await page.waitForFunction(()=>document.querySelector('.follow-record')?.innerText.includes('待检查'))
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
+
+test('actual Chromium: missing business contracts are explicit; automatic diagnostic UI',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1024,768)
+  await page.getByRole('button',{name:'空运分批',exact:true}).click()
+  await page.getByText('暂不能查询真实空运分批数据').waitFor()
+  const before=await page.evaluate(()=>qaRecords.length)
+  await page.locator('#q').fill('123-12345678')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  assert.equal(await page.evaluate(()=>qaRecords.length),before)
+  await page.getByRole('button',{name:'返回工作台',exact:true}).click()
+  await page.getByRole('button',{name:'进口放行',exact:true}).click()
+  await page.getByText('暂不能查询真实进口放行数据').waitFor()
+  await page.getByRole('button',{name:'授权管理',exact:true}).click()
+  await page.getByRole('button',{name:'运行自动诊断',exact:true}).click()
+  await page.getByText('真实接口契约未核实').waitFor()
+  assert.equal(await page.evaluate(()=>qaRecords.filter(x=>x.name==='host_verify').length),1)
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
