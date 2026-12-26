@@ -171,3 +171,17 @@ test('host verification is explicitly triggered and sends only neutral model con
  assert.equal(request.messages[0].content[0].text,'仅回复 JUSGO_QA_OK，不输出其他内容。')
  assert.ok(r.checks.some(c=>c.status==='fail'))
 })
+test('DSH diagnostic checks a real bill candidate without implying a tenant match or logging the bill',async()=>{
+ const {verify}=await import('./verify.mjs')
+ for(const scenario of ['candidate','empty','failure']){
+  const report=await verify(async(n,a)=>{
+   if(n==='tms_4pl')return {rows:[{masterBill:'QA-PRIVATE-BILL'}]}
+   if(!a.number)return {rows:[]}
+   if(scenario==='failure')throw Error('QA-PRIVATE-FAIL')
+   return {rows:scenario==='empty'?[]:[{masterBillNo:'QA-PRIVATE-BILL'}]}
+  },{version:'qa'})
+  assert.equal(report.checks.find(c=>c.name==='跨来源 · 主提单候选').status,({candidate:'pass',empty:'blocked',failure:'fail'})[scenario])
+  assert.equal(report.checks.find(c=>c.name==='跨来源同票同租户').status,'blocked')
+  assert.doesNotMatch(JSON.stringify(report),/QA-PRIVATE/)
+ }
+})

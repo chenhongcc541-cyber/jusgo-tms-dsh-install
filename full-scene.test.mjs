@@ -250,3 +250,54 @@ test('new unfiltered tool result clears the preceding bill and identifier type',
  ui.run("args.sky={number:'PREVIOUS',kind:'CONTAINER'};syncResults([{name:'tms_sky',args:{page:0},data:{rows:[]}}],viewEpoch,chatEpoch)")
  assert.equal(ui.run('args.sky.number'),'');assert.equal(ui.run('args.sky.kind'),'MASTER_BILL')
 })
+test('separates negative, resolved, conflicting and historical event evidence',()=>{
+ const ui=make(()=>{})
+ for(const [node,boxes,expected] of [['离港延误',[],'当前异常'],['延误已解除',[],'已恢复'],['未发生延误',[],'未见异常'],['',[],'证据不足'],['离港延误',['已还空','运输中'],'证据冲突'],['离港延误',['已还空'],'历史预警'],['离港延误',['未还空'],'当前异常'],['延误未解除',[],'当前异常'],['延误已解除',['运输异常'],'证据冲突']]){
+  const r={milestoneName:node,boxes:boxes.map(milestoneName=>({milestoneName}))}
+  assert.equal(ui.run('assessment('+JSON.stringify(r)+').label'),expected)
+ }
+})
+test('cross-check rejects ambiguous, foreign, mismatched or incomplete candidate evidence',()=>{
+ const ui=make(()=>{})
+ const order={...row,boxes:track.boxes,tenantId:'A'},peer={...track,tenantId:'A'}
+ for(const [peers,label] of [[[peer],'核对一致'],[[track],'租户待核实'],[[{...peer,tenantId:'B'}],'租户不一致'],[[peer,peer],'多条候选'],[[{...peer,polFiveCode:'OTHER'}],'字段冲突'],[[{...peer,boxes:[]}],'证据不足'],[[{...peer,masterBillNo:'ZZZ'}],'未匹配']]){
+  assert.equal(ui.run('reconcile('+JSON.stringify(order)+','+JSON.stringify(peers)+').label'),label)
+ }
+})
+test('selected bill answers stay scoped, no stale model replies on a switch',async()=>{
+ let resolve;const ui=make(()=>new Promise(r=>resolve=r))
+ ui.run("data.sky="+JSON.stringify({rows:[track,{...track,masterBillNo:'OTHER-002'}]})+";openRow('sky',0);quick='这票还延误吗？'")
+ assert.ok(ui.html().includes('当前单据'))
+ await ui.run('converse()')
+ assert.match(ui.run("chats.at(-1)[1]"),/历史预警/)
+ const pending=ui.run("quick='分析这票的费用';converse()")
+ ui.run("openRow('sky',1)")
+ resolve({structuredContent:{answer:'WRONG-OBJECT',results:[]}});await pending
+ assert.ok(!ui.html().includes('WRONG-OBJECT'))
+ assert.equal(ui.run('active.r.masterBillNo'),'OTHER-002')
+})
+test('cross-check is read only and cannot land on the next shipment',async()=>{
+ let resolve,calls=[]
+ const ui=make(p=>{calls.push(p);return new Promise(r=>resolve=r)})
+ ui.run("data['4pl']="+JSON.stringify({rows:[row,{shipmentNo:'QA-OTHER'}]})+";openRow('4pl',0)")
+ assert.equal(calls.length,1);assert.equal(calls[0].arguments.number,bill)
+ ui.run("openRow('4pl',1)");resolve(result([track]));await new Promise(r=>setImmediate(r))
+ assert.equal(ui.run('active.r.shipmentNo'),'QA-OTHER')
+ assert.ok(!ui.html().includes('租户待核实'))
+ assert.equal(ui.run('data.sky'),undefined)
+})
+test('same number with multiple rows cannot replace a selected record',async()=>{
+ const ui=make(async()=>({structuredContent:{answer:'UNSAFE-MERGE',results:[{name:'tms_sky',args:{number:bill},data:{rows:[track,track]}}]}}))
+ ui.run("data.sky="+JSON.stringify({rows:[track]})+";openRow('sky',0);quick='这票还需要多少费用'")
+ await ui.run('converse()')
+ assert.doesNotMatch(ui.run("chats.at(-1)[1]"),/UNSAFE-MERGE/)
+})
+test('back to list discards late model output and restores the filter',async()=>{
+ let resolve
+ const ui=make(()=>new Promise(r=>resolve=r))
+ ui.run("args.sky.number='"+bill+"';data.sky="+JSON.stringify({rows:[track]})+";openRow('sky',0)")
+ const pending=ui.run("quick='这票预计何时到港';converse()")
+ ui.run("leaveDetail()");resolve({structuredContent:{answer:'OLD-REPLY',results:[]}});await pending
+ assert.equal(ui.run('active'),null);assert.equal(ui.run('args.sky.number'),bill)
+ assert.equal(ui.run('chats.length'),1)
+})

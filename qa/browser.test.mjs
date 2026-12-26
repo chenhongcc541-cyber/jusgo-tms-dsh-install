@@ -187,3 +187,23 @@ test('last loaded job remains reachable and retry only repeats failed requests',
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('scoped question, cross-source evidence, escalation and back navigation stay on one record',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1024,720)
+  await page.locator('.ledger .job').filter({hasText:'QA-ORDER-10001'}).getByRole('button',{name:'查看详情'}).click()
+  await page.locator('.crosscheck').filter({hasText:'租户待核实'}).waitFor()
+  assert.match(await page.locator('.check-items').innerText(),/主提单 一致/)
+  const count=await page.evaluate(()=>qaRecords.length)
+  await page.locator('#q').fill('这票有异常吗？')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
+  await page.locator('.talk .conversation').last().filter({hasText:'证据不足'}).waitFor()
+  assert.equal(await page.evaluate(()=>qaRecords.length),count)
+  await page.getByRole('button',{name:'诊断与比选'}).click()
+  assert.match(await page.locator('.context-note').innerText(),/QA-ORDER-10001/)
+  await page.getByRole('button',{name:'返回业务列表'}).click()
+  assert.equal(await page.locator('.context-note').count(),0)
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
