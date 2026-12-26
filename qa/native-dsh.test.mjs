@@ -42,6 +42,20 @@ test('native DSH Git installation, authenticated host route, native tool registr
   assert.equal(report.checks.find(c=>c.name==='进口放行')?.status,'blocked')
   assert.equal(report.checks.find(c=>c.name==='DSH Agent 自动诊断工具')?.status,'pass','native Agent tool not registered')
   console.log('DSH actual host loaded plugin '+version+'; native tool registration confirmed; no business or model credentials supplied.')
+  // The official first-run notice is an inert modal; use the product's own
+  // Continue and Configure later / Close actions on this disposable profile.
+  const notice=page.getByRole('button',{name:/^(Continue|继续)$/})
+  if(await notice.first().isVisible()||await notice.first().waitFor({state:'visible',timeout:12000}).then(()=>true,()=>false)){
+   await notice.first().click()
+   console.log('DSH first-run preview notice acknowledged in isolated profile.')
+  }
+  const later=page.getByRole('button',{name:/^(Configure later|稍后配置)$/})
+  const close=page.getByRole('dialog').getByRole('button',{name:/^(Close|关闭)$/})
+  const skip=later.or(close).first()
+  if(await skip.waitFor({state:'visible',timeout:12000}).then(()=>true,()=>false)){
+   await skip.click()
+   console.log('DSH model configuration deferred; no API key entered.')
+  }
   const panel=page.getByRole('button',{name:'国际海空 TMS V9',exact:true}).or(page.locator('[title="国际海空 TMS V9"]')).first()
   await panel.click({timeout:45000})
   const frame=page.frameLocator('iframe[title="JusGO V9"]')
