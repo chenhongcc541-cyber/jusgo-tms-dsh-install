@@ -301,3 +301,32 @@ test('back to list discards late model output and restores the filter',async()=>
  assert.equal(ui.run('active'),null);assert.equal(ui.run('args.sky.number'),bill)
  assert.equal(ui.run('chats.length'),1)
 })
+test('mixed pagination warns on repeats and reconciles complete mode pages without dropping sailings',async()=>{
+ const ui=make(async ({arguments:a})=>{
+  const r={...sailing,voyage:'A'}
+  if(a.mode==='all')return result([r],3,2,a.page)
+  if(a.mode==='direct')return result([{...r,voyage:a.page?'B':'A'}],2,2,a.page)
+  return result([{...r,voyage:'C',isTransit:1}])
+ })
+ ui.run("type='schedule';nav=1;Object.assign(args.schedule,{pol:'CNSHA',pod:'USLAX'})")
+ await ui.run("query('schedule')");await ui.run("manualQuery('schedule',1)")
+ assert.match(ui.html(),/跨页重复/)
+ await ui.run('verifySailings()')
+ assert.equal(ui.run("data.schedule.rows.map(r=>r.voyage).sort().join('')"),'ABC')
+ assert.match(ui.html(),/直达 2 · 中转 1/)
+ ui.run('restoreSailings()')
+ assert.equal(ui.run("data.schedule.page"),1)
+})
+test('a failed or ambiguous mode sweep cannot replace original results',async()=>{
+ for(const fail of [true,false]){
+ const ui=make(async ({arguments:a})=>{
+  if(a.mode==='all')return result([sailing],2,2,0)
+  if(fail)throw Error('timeout')
+  return result([sailing,sailing],2,1,0)
+ })
+ ui.run("type='schedule';nav=1;Object.assign(args.schedule,{pol:'CNSHA',pod:'USLAX'})")
+ await ui.run("query('schedule')");await ui.run('verifySailings()')
+ assert.equal(ui.run("data.schedule.rows.length"),1)
+ assert.match(ui.html(),/保留原结果/)
+ }
+})

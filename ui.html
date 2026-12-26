@@ -126,11 +126,58 @@ function unavailableAnswer(scene){
 let blockedScene=''
 function openBlocked(scene){if(!sceneNames[scene])return;if(busy){chatEpoch++;busy=false}blockedScene=scene;active=null;editingFollow=false;backContext=null;chatCollapsed=false;move(1)}
 let draft={},saving=false,err='',quick='',chosen='ai',chatNotice='',queryHint={},chatEpoch=0,viewEpoch=0,authEpoch=0,resetWork=false
+const sailingKey=r=>JSON.stringify([r.scac,r.vessel,r.voyage,r.polCode,r.podCode,r.etd,r.eta,String(r.isTransit)])
+function rememberSailings(d,a,previous){
+ const key=JSON.stringify(a)
+ const pages=d.page&&previous?.criteria===key?{...previous.seen}:{}
+ pages[d.page]=d.rows.map(sailingKey)
+ const ids=Object.values(pages).flat()
+ return {...d,seen:pages,criteria:key,repeated:ids.length>new Set(ids).size}
+}
+function sailingReview(d){
+ if(d.original)return '<div class="crosscheck bar"><b>'+esc(d.review)+'</b>'+btn('返回原结果','restoreSailings()')+'</div>'
+ if(!d.criteria||d.pages<=1||JSON.parse(d.criteria).mode!=='all')return ''
+ return '<div class="crosscheck bar" role="status"><span>'+esc(d.review||(d.repeated?'发现跨页重复，建议按运输方式复核。':'可分查直达和中转，核对跨页重复。'))+'</span>'+(d.checking?'':btn('分类复核','verifySailings()'))+'</div>'
+}
+function restoreSailings(){if(data.schedule?.original){data.schedule=data.schedule.original;draw()}}
+async function verifySailings(){
+ const d=data.schedule
+ if(!d?.criteria||d.checking)return
+ if(JSON.stringify(args.schedule)!==d.criteria){d.review='条件已更改，请重新查询。';draw();return}
+ const epoch=authEpoch,view=viewEpoch
+ const valid=()=>epoch===authEpoch&&view===viewEpoch&&data.schedule===d&&JSON.stringify(args.schedule)===d.criteria
+ d.checking=true;d.review='正在复核直达和中转…';draw()
+ const rows=[],ids=new Set(),counts=[]
+ try{
+  for(const mode of ['direct','transit']){
+   let pages=1,total,start=rows.length
+   for(let page=0;page<pages;page++){
+    if(!valid())return
+    const x=await call('schedule',{...JSON.parse(d.criteria),mode,page})
+    if(!valid())return
+    if(!Array.isArray(x?.rows)||x.page!==page||!Number.isInteger(x.pages)||x.pages<0||x.pages>12||!Number.isInteger(x.total)||x.total<0||page&&(pages!==x.pages||total!==x.total))throw Error()
+    pages=x.pages;total=x.total
+    for(const r of x.rows){
+     const id=sailingKey(r)
+     if(ids.has(id)||String(r.isTransit)!==(mode==='direct'?'0':'1')||r.polCode!==args.schedule.pol||r.podCode!==args.schedule.pod)throw Error()
+     ids.add(id);rows.push(r)
+    }
+   }
+   if(rows.length-start!==total)throw Error()
+   counts.push(total)
+  }
+  if(rows.length!==d.total||Object.values(d.seen).flat().some(id=>!ids.has(id)))throw Error()
+  rows.sort((a,b)=>String(a.etd).localeCompare(String(b.etd)))
+  data.schedule={rows,page:0,pages:1,total:rows.length,queriedAt:new Date().toISOString(),original:d,review:'分类复核 · 直达 '+counts[0]+' · 中转 '+counts[1]}
+ }catch{d.review='查询不完整、超出复核范围或记录冲突，保留原结果。'}
+ finally{d.checking=false;if(d.review==='正在复核直达和中转…')d.review='';if(epoch===authEpoch&&view===viewEpoch)draw()}
+}
 async function query(k,page=0){
+ const previous=data[k]?.original||data[k],criteria={...args[k]}
  if(k==='schedule'&&!scheduleReady()){queryHint.schedule='请填写有效的起运港、目的港和开船日';draw();return null}queryHint[k]='';let nonce=progress[k]=(progress[k]||0)+1;loading[k]=true;errors[k]='';delete data[k];draw()
  try{let d=await call(k,k==='tasks'?{}:{...args[k],page});if(progress[k]!==nonce)return
  if(!d||!Array.isArray(d.rows))throw Error('业务接口返回格式无效，请重试')
- data[k]=d;if(k==='tasks')tasks=d.rows;return d
+ if(k==='schedule')d=rememberSailings(d,criteria,previous);data[k]=d;if(k==='tasks')tasks=d.rows;return d
  }catch(e){if(nonce===progress[k]){errors[k]=e.message||'服务暂不可用';if(k==='tasks')tasks=[]}}
  finally{if(nonce===progress[k]){loading[k]=false;draw()}}
 }
@@ -325,7 +372,7 @@ function list(k){
  if(errors[k])return '<p class="orange">'+esc(friendlyError(errors[k]))+' '+(/尚未完成业务授权|未配置本机/.test(errors[k])?'<button type="button" class="link" data-a="info">连接智链</button>':btn('重试',"manualQuery('"+k+"')"))+'</p>'
  let d=data[k];if(!d)return '<div class="result-empty"><b>尚未查询</b><small>填写查询条件后点击查询。</small></div>'
  let rows=d.rows.map((r,j)=>[r,j]).filter(([r])=>(nav!==2||risk(r))&&(k!=='schedule'||!d.mode||d.mode==='all'||ship(r)===(d.mode==='direct'?'直达':'中转')))
- return `<small>${nav===2?'当前页 '+rows.length+' 条待核实 / ':''}${val(d.total)} 条接口记录 · ${currentQueryTime(d)+' 北京时间'} 查询${k==='schedule'?' · 本页按运输方式筛选':''}</small>${rows.map(([r,j])=>`<div class="entry"><div><b>${val(ref(r))}</b><small>${val(route(r)||r.masterBill)}</small></div><div class="${risk(r)?'orange':''}">${val(visibleStatus(r))}<small>${k==='schedule'?'开船 '+val(r.etd):val(r.boxes?.map(x=>x.containerNo).join(' · '))}</small></div>${k==='schedule'?'<div>到港 '+val(r.eta)+'<small>截港 '+val(r.cyCutoff)+'</small></div>':''}${btn('查看详情',"openRow('"+k+"',"+j+","+(nav===2?2:1)+")")}</div>`).join('')||'<div class="result-empty"><b>'+(nav===2?'本页暂无可识别异常':'暂无匹配记录')+'</b><small>'+(nav===2?'不能据此判定其他页面或业务均无风险。':'请调整条件后重新查询。')+'</small></div>'}${nav&&d.pages>1?`<div class="bar">${d.page?btn('上一页',"manualQuery('"+k+"',"+(d.page-1)+")"):''}<small>${d.page+1} / ${d.pages}</small>${d.page+1<d.pages?btn('下一页',"manualQuery('"+k+"',"+(d.page+1)+")"):''}</div>`:''}`}
+ return `<small>${nav===2?'当前页 '+rows.length+' 条待核实 / ':''}${val(d.total)} 条接口记录 · ${currentQueryTime(d)+' 北京时间'} 查询${k==='schedule'&&!d.original?' · '+({direct:'直达',transit:'中转'}[d.mode]||'全部方式'):''}</small>${k==='schedule'?sailingReview(d):''}${rows.map(([r,j])=>`<div class="entry"><div><b>${val(ref(r))}</b><small>${val(route(r)||r.masterBill)}</small></div><div class="${risk(r)?'orange':''}">${val(visibleStatus(r))}<small>${k==='schedule'?'开船 '+val(r.etd):val(r.boxes?.map(x=>x.containerNo).join(' · '))}</small></div>${k==='schedule'?'<div>到港 '+val(r.eta)+'<small>截港 '+val(r.cyCutoff)+'</small></div>':''}${btn('查看详情',"openRow('"+k+"',"+j+","+(nav===2?2:1)+")")}</div>`).join('')||'<div class="result-empty"><b>'+(nav===2?'本页暂无可识别异常':'暂无匹配记录')+'</b><small>'+(nav===2?'不能据此判定其他页面或业务均无风险。':'请调整条件后重新查询。')+'</small></div>'}${nav&&d.pages>1?`<div class="bar">${d.page?btn('上一页',"manualQuery('"+k+"',"+(d.page-1)+")"):''}<small>${d.page+1} / ${d.pages}</small>${d.page+1<d.pages?btn('下一页',"manualQuery('"+k+"',"+(d.page+1)+")"):''}</div>`:''}`}
 function refreshWarnings(){
  const missing=['4pl','sky','tasks'].filter(k=>errors[k])
  if(!missing.length)return ''

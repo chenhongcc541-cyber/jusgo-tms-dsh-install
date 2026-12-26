@@ -207,3 +207,29 @@ test('scoped question, cross-source evidence, escalation and back navigation sta
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('mixed-page duplicate warning supports verification and return to the original page',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1024,720)
+  await page.evaluate(async sailing=>{
+   const original=window.hostCall
+   window.hostCall=async p=>{
+    if(p.name!=='tms_schedule')return original(p)
+    const {mode,page}=p.arguments, all=mode==='all', via=mode==='transit'
+    return {structuredContent:{page,mode,total:all?2:1,pages:all?2:1,rows:[{...sailing,isTransit:via?1:0,voyage:via?'QA-VIA':'QA-ONE'}],queriedAt:new Date().toISOString()}}
+   }
+   type='schedule';nav=1;Object.assign(args.schedule,{pol:'CNSHA',pod:'AUMEL'})
+   await manualQuery('schedule')
+  },fixture.schedule)
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  await click('下一页')
+  await page.getByText(/发现跨页重复/).waitFor()
+  await click('分类复核')
+  await page.getByText(/直达 1 · 中转 1/).waitFor()
+  assert.equal(await page.locator('.v9work .entry').count(),2)
+  await click('返回原结果')
+  await page.getByText('2 / 2',{exact:true}).waitFor()
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
