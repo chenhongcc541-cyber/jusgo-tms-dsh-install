@@ -153,3 +153,37 @@ test('actual Chromium: missing business contracts are explicit; automatic diagno
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('last loaded job remains reachable and retry only repeats failed requests',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1024,720)
+  await page.evaluate(async()=>{
+   const original=window.hostCall
+   window.hostCall=async p=>{
+    if(p.name!=='tms_4pl')return original(p)
+    return {structuredContent:{rows:Array.from({length:13},(_,i)=>({shipmentNo:'QA-SHIP-'+i})),total:13,page:0,pages:1,queriedAt:new Date().toISOString()}}
+   }
+   await refresh()
+  })
+  const last=page.locator('.ledger .job').filter({hasText:'QA-SHIP-12'})
+  await last.getByRole('button',{name:'查看详情'}).click()
+  await page.locator('.workspace-title h2').filter({hasText:'QA-SHIP-12'}).waitFor()
+  await page.evaluate(async()=>{
+   move(0)
+   const original=window.hostCall
+   window.retried=[]
+   let failed=false
+   window.hostCall=async p=>{
+    window.retried.push(p.name)
+    if(p.name==='tms_sky'&&!failed){failed=true;throw Error('查询超时')}
+    return original(p)
+   }
+   await refresh();window.retried=[]
+  })
+  await page.getByRole('button',{name:'重试失败项'}).click()
+  await page.locator('.refresh-warning').waitFor({state:'detached'})
+  assert.deepEqual(await page.evaluate(()=>window.retried),['tms_sky'])
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

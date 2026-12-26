@@ -224,3 +224,29 @@ test('manual ocean form rejects an explicit AWB without network request',async()
  ui.run("type='sky';args.sky.number='123-12345678';lookup()")
  assert.equal(calls,0);assert.match(ui.html(),/接口待接通/)
 })
+test('all 14 loaded rows accessible without a new network request',async()=>{
+ const ui=make(async p=>result(Array.from({length:p.name==='tms_sky'?4:p.name==='tms_4pl'?10:0},(_,i)=>({shipmentNo:p.name+i}))))
+ await ui.run('refresh()')
+ assert.equal((ui.html().match(/class="job"/g)||[]).length,14)
+ assert.equal(ui.run("data.sky.rows=Array(13).fill({});list('sky').split('class=\"entry\"').length-1"),13)
+})
+test('partial failure and stale follow-up data are not presented as current',async()=>{
+ let offline=false
+ const ui=make(async p=>{if(offline&&p.name!=='tms_4pl')throw Error('服务超时');return result(p.name==='tms_tasks'?[{ref:'STALE-REF'}]:[row])})
+ await ui.run('refresh()');offline=true;await ui.run('refresh()')
+ assert.ok(ui.html().includes('在途追踪加载失败'))
+ assert.ok(!ui.html().includes('STALE-REF'))
+ assert.ok(ui.html().includes('跟进记录加载失败'))
+ ui.run('move(3)');assert.ok(!ui.html().includes('暂无跟进记录'))
+})
+test('explicit air and customs paraphrases never use maritime tools',async()=>{
+ const {unsupportedScene}=await import('./capabilities.mjs')
+ const ui=make(()=>{throw Error('unexpected')})
+ for(const [q,s] of [['进口货物是否已经放行','import'],['查一下这票的清关情况','import'],['MAWB12345678','air'],['进口海运运单','']]){
+ assert.equal(unsupportedScene(q),s);assert.equal(ui.run('unsupportedScene('+JSON.stringify(q)+')'),s)}
+})
+test('new unfiltered tool result clears the preceding bill and identifier type',()=>{
+ const ui=make(()=>{})
+ ui.run("args.sky={number:'PREVIOUS',kind:'CONTAINER'};syncResults([{name:'tms_sky',args:{page:0},data:{rows:[]}}],viewEpoch,chatEpoch)")
+ assert.equal(ui.run('args.sky.number'),'');assert.equal(ui.run('args.sky.kind'),'MASTER_BILL')
+})

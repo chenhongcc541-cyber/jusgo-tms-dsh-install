@@ -66,6 +66,33 @@ test('native DSH Git installation, authenticated host route, native tool registr
   await frame.getByRole('button',{name:'进口放行',exact:true}).click()
   await frame.getByText('暂不能查询真实进口放行数据').waitFor()
   console.log('Actual DSH Web client loaded, both unavailable scene entry flows verified.')
+  await frame.locator('.auth-trigger').click()
+  await frame.getByRole('button',{name:'运行自动诊断',exact:true}).click()
+  await frame.locator('.diagnostic-results').getByText('DSH Agent 自动诊断工具',{exact:true}).waitFor()
+  await frame.locator('#diagnostic-report button').first().click()
+  const runTool=async(name,args={})=>{
+   const reply=await page.request.post(base+'/api/jusgo.v9',{headers:{'x-jusgo-v9':'1','origin':base},data:{name,arguments:args}})
+   assert.equal(reply.status(),200)
+   const body=await reply.json()
+   assert.ok(Array.isArray(body.structuredContent?.rows),name+' missing rows')
+   return body.structuredContent.rows
+  }
+  const ref='QA-ISOLATED-FOLLOW'
+  assert.equal((await runTool('tms_tasks')).length,0)
+  const [created]=await runTool('tms_follow',{ref,who:'QA',what:'QA isolated check',when:'2027-01-01T12:00'})
+  assert.equal(created.ref,ref)
+  await frame.locator('nav').getByRole('button',{name:'跟进中心',exact:true}).click()
+  await frame.getByRole('button',{name:'刷新记录'}).click()
+  const card=frame.locator('.follow-record').filter({hasText:ref})
+  await card.getByRole('button',{name:'完成本次检查'}).click()
+  await card.getByRole('button',{name:'重新打开'}).waitFor()
+  assert.equal((await runTool('tms_tasks'))[0].done,1)
+  await card.getByRole('button',{name:'重新打开'}).click()
+  await card.getByRole('button',{name:'完成本次检查'}).waitFor()
+  const [saved]=await runTool('tms_tasks')
+  assert.equal(saved.done,0)
+  assert.deepEqual(saved.events.map(e=>e.kind),['reopened','completed','created'])
+  console.log('DSH visible diagnostics and isolated follow, complete, reopen and event readback passed.')
  }finally{
   await browser?.close();child.kill('SIGTERM');rmSync(dir,{recursive:true,force:true})
  }

@@ -18,3 +18,6 @@ Fixed manual-query vs late AI response races, error/empty result distinction, au
 
 ## 1.1.0-test.9
 The four workbench entries now distinguish ocean fulfillment, air splitting, sailing comparison and import release. Air split and import release have **not** been integrated: explicit requests return an unavailable state without calling ocean tools or the model. No fabricated records or unapproved endpoints. The authorization dialog includes an explicit Run Diagnostics action; this checks the installed host's authorized read-only ocean APIs and sends only a neutral connectivity probe to the current DSH model. The report contains counts and pass/fail/blocked statuses, not shipment identifiers, credentials or raw responses. `tms_verify` is also available in the generic MCP protocol. Where the native DSH tool registry is available, the plugin also registers `jusgo_tms_verify` for an Agent to call when explicitly asked. Registration and actual model invocation are distinct checks. This is an execution diagnostic, not a native GUI end-to-end test or proof of the unconnected air/import scenarios. The test branch is not a production release.
+
+## 1.1.0-test.10
+工作台展示本次已加载的全部业务。部分读取失败时明确提示，支持仅重试失败项。修复查询条件残留和部分空运、进口清关意图误判。空运分批与进口放行尚无已核实的真实数据接入。DSH Web 的隔离跟进测试不使用业务凭据。
