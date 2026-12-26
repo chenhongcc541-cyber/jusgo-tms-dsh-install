@@ -18,22 +18,22 @@ const row={shipmentNo:'QA-ORDER-10001',masterBill:bill,originStandardCode:'CNSHA
 const sailing={vessel:'QA VESSEL',voyage:'V001',polCode:'CNSHA',podCode:'USLAX',etd:'2027-01-01',eta:'2027-01-20',isTransit:0}
 const result=(rows,total=rows.length,pages=1,page=0)=>({structuredContent:{rows,total,pages,page,queriedAt:new Date().toISOString()}})
 test('workbench loads live-adapter-shaped data, sorts risk, distinguishes historical risk, and excludes reference schedules from shipment count',async()=>{
- const ui=make(async p=>result(p.name==='tms_sky'?[track]:p.name==='tms_4pl'?[row]:[]))
+ const ui=make(async p=>result(p.name==='tms_sky'?[track,{...track,masterBillNo:'QA-LATE',boxes:[]}]:p.name==='tms_4pl'?[row]:[]))
  await ui.run('refresh()')
- assert.match(ui.html(),/2 条<\/b> 当前已加载业务/)
- assert.match(ui.html(),/历史预警 · 待复核/)
- assert.ok(ui.html().indexOf(bill)<ui.html().indexOf(row.shipmentNo))
+ assert.match(ui.html(),/3 条<\/b> 当前已加载业务/)
+ assert.match(ui.html(),/已还空/);assert.doesNotMatch(ui.html(),/历史预警/)
+ assert.ok(ui.html().indexOf('QA-LATE')<ui.html().indexOf(row.shipmentNo))
  ui.run("data.schedule={rows:[{vessel:'QA VESSEL'}]};draw()")
- assert.match(ui.html(),/2 条<\/b> 当前已加载业务/)
+ assert.match(ui.html(),/3 条<\/b> 当前已加载业务/)
  ui.run('ledgerFilter=1;draw()')
- assert.doesNotMatch(ui.html(),/QA-ORDER-10001/)
+ assert.doesNotMatch(ui.html(),/QA-ORDER-10001|QATEST987654321/);assert.match(ui.html(),/QA-LATE/)
 })
 test('identifier mentioned in Chinese routes to exact data query, not model; box uses container filter',async()=>{
  let calls=[]
  const ui=make(async p=>{calls.push(p);return result([track])})
  await ui.run("quick='查询 "+bill+" 的在途进度';converse()")
  assert.equal(calls[0].name,'tms_sky');assert.equal(calls[0].arguments.number,bill)
- assert.match(ui.html(),/履约证据链/);assert.match(ui.html(),/历史预警 · 待复核/)
+ assert.match(ui.html(),/履约证据链/);assert.match(ui.html(),/历史预警 · 起运港离港延误/)
  await ui.run("quick='"+box+"';converse()")
  assert.equal(calls.at(-1).arguments.kind,'CONTAINER')
 })
@@ -55,8 +55,8 @@ test('schedule automatically queries current ports, checks mode and returns orig
 })
 test('decision list isolates recognizable risks and preference changes never fabricate recommendation',async()=>{
  const ui=make(async()=>result([]))
- ui.run("data.sky="+JSON.stringify({rows:[track,{...track,masterBillNo:'OTHER-001',milestoneName:'运输中'}]})+";nav=2;draw()")
- assert.match(ui.html(),/当前页 1 条待核实/);assert.doesNotMatch(ui.html(),/OTHER-001/)
+ ui.run("data.sky="+JSON.stringify({rows:[{...track,boxes:[]},{...track,masterBillNo:'OTHER-001',milestoneName:'运输中'},track]})+";nav=2;draw()")
+ assert.match(ui.html(),/当前页 1 条异常/);assert.doesNotMatch(ui.html(),/OTHER-001/)
  ui.run("openRow('sky',0,2);decisionGoal='time';draw()")
  assert.match(ui.html(),/未确认舱位/);assert.match(ui.html(),/暂不自动推荐/)
  assert.match(ui.html(),/disabled onclick="editingFollow=true/)
@@ -71,18 +71,6 @@ test('follow-up cannot save an incomplete plan; select, cancel, save, complete a
  await ui.run('saveTask()');assert.equal(calls[0].name,'tms_follow');assert.match(ui.html(),/已保存跟进计划/)
  await ui.run("saveTask('QA-TASK',true)");assert.match(ui.html(),/重新打开/);assert.match(ui.html(),/完成本次检查不会直接解除业务风险/)
  await ui.run("saveTask('QA-TASK',false)");assert.match(ui.html(),/重新打开检查/);assert.match(ui.html(),/完成本次检查/)
-})
-test('code-only milestones are not mislabeled as evidence insufficient or translated by guess',async()=>{
- const ui=make(async p=>result(p.name==='tms_4pl'?[{shipmentNo:'QA-CODE-ONLY',currentMilestoneCode:'SST_BIN',traceUpdateTime:Date.now()}]:[]))
- await ui.run('refresh()')
- assert.match(ui.html(),/节点编码 SST_BIN · 名称待维护/)
- assert.doesNotMatch(ui.html(),/证据不足 · 节点待核实/)
- assert.doesNotMatch(ui.html(),/装船|已装船|已离港/)
-})
-test('missing node and code stays distinct from unknown code',async()=>{
- const ui=make(async()=>result([{shipmentNo:'QA-NO-NODE'}]))
- await ui.run('refresh()')
- assert.match(ui.html(),/暂无运输节点/)
 })
 test('invalid date and same-port schedule never fetch; error differs from zero rows',async()=>{
  let count=0
@@ -264,7 +252,7 @@ test('new unfiltered tool result clears the preceding bill and identifier type',
 })
 test('separates negative, resolved, conflicting and historical event evidence',()=>{
  const ui=make(()=>{})
- for(const [node,boxes,expected] of [['离港延误',[],'当前异常'],['延误已解除',[],'已恢复'],['未发生延误',[],'未见异常'],['',[],'暂无节点'],['离港延误',['已还空','运输中'],'证据冲突'],['离港延误',['已还空'],'历史预警'],['离港延误',['未还空'],'当前异常'],['延误未解除',[],'当前异常'],['延误已解除',['运输异常'],'证据冲突']]){
+ for(const [node,boxes,expected] of [['离港延误',[],'当前异常'],['延误已解除',[],'已恢复'],['未发生延误',[],'未见异常'],['',[],'证据不足'],['离港延误',['已还空','运输中'],'证据冲突'],['离港延误',['已还空'],'历史预警'],['离港延误',['未还空'],'当前异常'],['延误未解除',[],'当前异常'],['延误已解除',['运输异常'],'证据冲突']]){
   const r={milestoneName:node,boxes:boxes.map(milestoneName=>({milestoneName}))}
   assert.equal(ui.run('assessment('+JSON.stringify(r)+').label'),expected)
  }
@@ -272,7 +260,7 @@ test('separates negative, resolved, conflicting and historical event evidence',(
 test('cross-check rejects ambiguous, foreign, mismatched or incomplete candidate evidence',()=>{
  const ui=make(()=>{})
  const order={...row,boxes:track.boxes,tenantId:'A'},peer={...track,tenantId:'A'}
- for(const [peers,label] of [[[peer],'核对一致'],[[track],'租户待核实'],[[{...peer,tenantId:'B'}],'租户不一致'],[[peer,peer],'多条候选'],[[{...peer,polFiveCode:'OTHER'}],'字段冲突'],[[{...peer,boxes:[]}],'证据不足'],[[{...peer,masterBillNo:'ZZZ'}],'未匹配']]){
+ for(const [peers,label] of [[[peer],'核对一致'],[[track],'租户待核实'],[[{...peer,tenantId:'B'}],'租户不一致'],[[peer,peer],'多条候选'],[[{...peer,polFiveCode:'OTHER'}],'字段冲突'],[[{...peer,boxes:[]}],'字段不完整'],[[{...peer,masterBillNo:'ZZZ'}],'未匹配']]){
   assert.equal(ui.run('reconcile('+JSON.stringify(order)+','+JSON.stringify(peers)+').label'),label)
  }
 })
@@ -341,4 +329,32 @@ test('a failed or ambiguous mode sweep cannot replace original results',async()=
  assert.equal(ui.run("data.schedule.rows.length"),1)
  assert.match(ui.html(),/保留原结果/)
  }
+})
+test('business progress takes precedence over diagnostic text in every view',async()=>{
+ const ui=make(async()=>result([]))
+ for(const [r,expect] of [[track,'已还空'],[{boxes:[{milestoneName:'还空箱'}]},'已还空'],[row,'节点名称未返回'],[{},'暂无轨迹'],[{milestoneName:'提柜(货)'},'提柜(货)'],[{boxes:[{milestoneName:'已离港',time:200},{milestoneName:'已装船',time:100}]},'最新箱动态 · 已离港'],[{boxes:[{milestoneName:'已装船'},{milestoneName:'已离港'}]},'各箱进度不同'],[{boxes:[{milestoneName:'还空箱'},{}]},'1/2 箱已还空']]){
+  ui.run("data.sky={rows:["+JSON.stringify(r)+"]};active=null;move(0)")
+  assert.ok(ui.html().includes(expect),expect)
+  assert.ok(!/证据不足|节点待核实|待核实|未见异常|历史预警/.test(ui.html()))
+  ui.run("type='sky';move(1)")
+  assert.ok(ui.html().includes(expect))
+  ui.run("openRow('sky',0)")
+  assert.ok(ui.html().includes(expect))
+  assert.ok(ui.run('deterministicSummary(active.r)').includes(expect))
+ }
+})
+test('negative and planned returns never close active warnings',()=>{
+ const ui=make(()=>{})
+ for(const m of ['尚未还空','预计还空箱','待还空','还空超时','未完成还空','取消还空','已预约还空']){
+  assert.equal(ui.run('returned('+JSON.stringify({milestoneName:m})+')'),false,m)
+ }
+})
+test('model and panel share business status and suppress diagnostic codes',async()=>{
+ const {modelFacts}=await import('./progress.mjs')
+ const logic=html.slice(html.indexOf('const ship=r=>'),html.indexOf('function nodeNote(r)'))
+ assert.ok(readFileSync(new URL('./progress.mjs',import.meta.url),'utf8').includes(logic))
+ const projected=modelFacts({rows:[track,{...row,currentMilestoneCode:'QA_NODE',traceUpdateTime:1767000000000}, {milestoneName:'离港延误',boxes:[{milestoneName:'未还空'}]}]})
+ assert.equal(projected.rows[0].progress,'已还空');assert.equal(projected.rows[0].currentWarning,false)
+ assert.match(projected.rows[1].progress,/轨迹更新/);assert.doesNotMatch(JSON.stringify(projected),/QA_NODE|证据不足|节点待核实/)
+ assert.equal(projected.rows[2].currentWarning,true)
 })

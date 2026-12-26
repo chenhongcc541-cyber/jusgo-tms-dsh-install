@@ -19,6 +19,9 @@ export async function verify(run,{version,platform=process.platform,now=new Date
  }
  const [orders,tracks]=await Promise.all([probe('海运履约 · 列表','tms_4pl',{}),probe('在途追踪 · 列表','tms_sky',{})])
  signal?.throwIfAborted()
+ const coded=orders.filter(r=>r.currentMilestoneCode)
+ const named=coded.filter(r=>r.nodeSource==='dictionary'&&r.milestoneName)
+ checks.push({name:'海运节点字典',status:!coded.length?'blocked':named.length===coded.length?'pass':coded.some(r=>r.nodeSource==='fetchFailed')?'fail':'blocked',reason:coded.length?'当前页字典命中 '+named.length+' / '+coded.length+'，明细补充 '+coded.filter(r=>r.nodeSource==='detail').length:'无可核对编码'})
  const order=orders.find(r=>number(r.shipmentNo))
  const track=tracks.find(r=>number(r.masterBillNo))
  const route=[...tracks,...orders].map(r=>[r.polFiveCode||r.originStandardCode,r.podFiveCode||r.destinationStandardCode]).find(([a,b])=>okPort(a)&&okPort(b)&&a!==b)

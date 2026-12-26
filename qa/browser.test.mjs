@@ -112,7 +112,7 @@ test('actual Chromium: compact composer, mode/model settings, detail, decision, 
   await page.locator('#q').fill(fixture.track.masterBillNo)
   await button('发送').click()
   await page.waitForFunction(()=>document.querySelector('.detail6')?.innerText.includes('履约证据链'))
-  assert.match(await page.locator('.detail6').innerText(),/历史预警 · 待复核/)
+  assert.match(await page.locator('.detail6').innerText(),/历史预警 · 起运港离港延误/)
   await button('查询同航线船期').click()
   await page.waitForFunction(()=>document.querySelector('.v9work')?.innerText.includes('QA VESSEL'))
   await button('返回原业务').click()
@@ -198,7 +198,7 @@ test('scoped question, cross-source evidence, escalation and back navigation sta
   const count=await page.evaluate(()=>qaRecords.length)
   await page.locator('#q').fill('这票有异常吗？')
   await page.getByRole('button',{name:'发送',exact:true}).click()
-  await page.locator('.talk .conversation').last().filter({hasText:'节点编码 RCVE'}).waitFor()
+  await page.locator('.talk .conversation').last().filter({hasText:'节点名称未返回'}).waitFor()
   assert.equal(await page.evaluate(()=>qaRecords.length),count)
   await page.getByRole('button',{name:'诊断与比选'}).click()
   assert.match(await page.locator('.context-note').innerText(),/QA-ORDER-10001/)
@@ -231,5 +231,23 @@ test('mixed-page duplicate warning supports verification and return to the origi
   await click('返回原结果')
   await page.getByText('2 / 2',{exact:true}).waitFor()
   assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
+
+test('workbench and detail separate the active node from historical alerts',async()=>{
+ const browser=await launch()
+ try{
+  for(const width of [390,1024]){
+   const {page,errors}=await newPanel(browser,width,720)
+   const ledger=page.locator('.ledger')
+   assert.doesNotMatch(await ledger.innerText(),/历史预警|节点待核实|待核实|证据不足/)
+   const job=ledger.locator('.job').filter({hasText:fixture.track.masterBillNo})
+   assert.match(await job.innerText(),/已还空/)
+   await job.getByRole('button',{name:'查看详情'}).click()
+   assert.match(await page.locator('.detail6').innerText(),/历史预警/)
+   assert.match(await page.locator('.detail6 .status').first().innerText(),/已还空/)
+   assert.deepEqual(errors,[])
+   await page.close()
+  }
  }finally{await browser.close()}
 })

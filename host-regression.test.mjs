@@ -185,3 +185,25 @@ test('DSH diagnostic checks a real bill candidate without implying a tenant matc
   assert.doesNotMatch(JSON.stringify(report),/QA-PRIVATE/)
  }
 })
+test('tenant sea dictionary priority, exact detail fallback, isolation and safe outages',async()=>{
+ const {queryConnector}=await import('./connector.mjs')
+ const {connectorProfile}=await import('./connector-profile.mjs')
+ const saved=global.fetch,gets=[]
+ try{
+ global.fetch=async(url,o)=>{
+  if(o.method==='POST')return Response.json({success:true,data:{content:['QA_A','QA_B','QA_C','QA_D'].map(currentMilestoneCode=>({currentMilestoneCode,transportInfo:{transportModeCode:'TPM_SEA'},milestones:[{code:'QA_C',name:'详情节点'},{code:'QA_OTHER',name:'不匹配'}]})),totalElements:4,totalPages:1}})
+  gets.push([String(url),o])
+  if(o.headers.Authorization==='Bearer unavailable')return new Response(null,{status:403})
+  const container=String(url).endsWith('4PL_TPM_CONTAINER/milestones')
+  return Response.json({success:true,data:container?[{code:'QA_A',name:'集装箱节点'}]:[{code:'QA_A',name:'海运节点'},{code:'QA_B',name:'船舶节点'}]})
+ }
+ const run=key=>queryConnector('tms_4pl',{}, {CONNECTORS:connectorProfile,FOURPL_KEY:key})
+ const a=await run('first')
+ assert.deepEqual(a.rows.map(x=>x.milestoneName),['集装箱节点','船舶节点','详情节点',undefined])
+ assert.equal(gets.length,2)
+ assert.ok(gets.every(([u,o])=>u.includes('/tenants/me/groups/4PL_TPM_')&&o.method==='GET'&&o.redirect==='error'&&o.headers.clientId==='juslink_4pl_spm_app'))
+ const b=await run('unavailable')
+ assert.deepEqual(b.rows.map(x=>x.milestoneName),[undefined,undefined,'详情节点',undefined])
+ assert.doesNotMatch(JSON.stringify(b),/unavailable|不匹配/)
+ }finally{global.fetch=saved}
+})

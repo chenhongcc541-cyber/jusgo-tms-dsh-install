@@ -30,6 +30,7 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 ## 1.1.0-test.12
 混合船期查询会检查已浏览页面是否重复。点击“分类复核”可按原条件分别查询直达和中转，每类最多 12 页。按承运人、船名、航次、起讫港、开到时间和运输方式核对。存在重复、查询中断、总数或已浏览航次不一致时保留原结果。复核后可返回原页。该检查不能证明舱位或运价。
 
-
-## 1.1.0-test.13 candidate
-Code-only 4PL milestones are no longer mislabeled as generic evidence-insufficient business states. When the API returns a milestone code without a localized name, the UI displays the raw code and marks its business name as pending dictionary maintenance; it does not guess a translated milestone. Records with neither a name nor code are shown separately as having no returned transport node. This is a safe display correction, not proof of the dictionary mapping. Live tenant dictionary lookup and native user-machine DSH acceptance remain pending.
+## 1.1.0-test.14 候选版
+海运运单按当前授权实时读取租户节点字典，优先采用集装箱组名称，其次海运组名称。字典未命中时仅使用当前节点明确名称或同码明细。没有名称时显示轨迹更新时间，未把更新时间当作事件时间。未获得中文名称的编码只保留在详情中。
+箱级更新优先处理全部还空、部分还空和节点差异，历史预警留在详情。模型只接收处理后的业务进度，不猜测原始节点代码。
+在已授权且可访问 UAT 的隔离验收环境中运行 node qa/live-nodes.mjs。仅做只读查询，输出汇总数。退出码 0 表示本次样本通过，1 为核验未通过，2 为前置条件不足。该脚本不推送代码或更改授权。
