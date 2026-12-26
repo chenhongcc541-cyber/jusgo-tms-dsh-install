@@ -148,3 +148,57 @@ test('composer respects IME composition and Shift+Enter; plain Enter sends, busy
  ui.run("busy=true;composerKey({key:'Enter',preventDefault(){prevented++}})")
  assert.equal(ui.run('sent'),1)
 })
+test('manual lookup supersedes an in-flight model result without replacing the new workspace',async()=>{
+ let resolveChat
+ const chatPromise=new Promise(r=>resolveChat=r)
+ const ui=make(async p=>p.name==='tms_chat'?chatPromise:result(p.name==='tms_4pl'?[row]:[]))
+ ui.run("nav=1;quick='请分析整体运输进度';draw()")
+ const pending=ui.run('converse()')
+ await ui.run("type='4pl';args['4pl'].number='QA-ORDER-10001';lookup()")
+ resolveChat({structuredContent:{answer:'已取得结果',results:[{name:'tms_sky',args:{number:bill},data:{rows:[track],total:1,pages:1,page:0}}]}})
+ await pending
+ assert.equal(ui.run('type'),'4pl')
+ assert.match(ui.html(),/QA-ORDER-10001/)
+ assert.doesNotMatch(ui.html(),new RegExp(bill))
+})
+test('failure or absent results cannot be rendered as a definitive no-records answer',async()=>{
+ for(const [results,label] of [
+  [[{name:'tms_sky',error:'服务端连接失败或超时',args:{number:bill}}],/暂不能判断是否存在匹配记录/],
+  [[],/本次没有执行实时业务查询/]
+ ]){
+  const ui=make(async()=>({structuredContent:{answer:'未找到业务数据',results}}))
+  await ui.run("quick='请检查这批运输业务';converse()")
+  assert.match(ui.html(),label)
+  assert.doesNotMatch(ui.html(),/未找到业务数据/)
+ }
+ const ui=make(async()=>({structuredContent:{data:'malformed'}}))
+ await ui.run("nav=1;query('sky')")
+ assert.match(ui.html(),/业务接口返回格式无效/)
+ assert.doesNotMatch(ui.html(),/暂无匹配记录/)
+})
+test('authorization reset erases previous tenant context even after a related-query return and pending follow-up',async()=>{
+ let resolveTask
+ const taskPromise=new Promise(r=>resolveTask=r)
+ const ui=make(async p=>p.name==='tms_follow'?taskPromise:result([]))
+ ui.run("data.sky="+JSON.stringify({rows:[track]})+";openRow('sky',0,2);selectedOption=0;editingFollow=true;draft.when='2027-01-01T10:00';draft.who='QA';draft.what='核实';favorites.add('sky:'+active.r.masterBillNo);chats=[['AI','此前授权数据']];quick='此前授权草稿';backContext=snapshotContext()")
+ const pending=ui.run('saveTask()')
+ ui.run('resetAuthorizedContext();returnContext()')
+ assert.equal(ui.run('backContext'),null)
+ assert.equal(ui.run('recentKeys.length'),0)
+ assert.equal(ui.run('favorites.size'),0)
+ assert.equal(ui.run('quick'),'')
+ assert.equal(ui.run('chats.length'),0)
+ assert.equal(ui.run('active'),null)
+ assert.equal(ui.run('tasks.length'),0)
+ resolveTask(result([{id:'TEST-TASK',ref:bill,who:'QA',what:'核实',due:'2027-01-01T10:00',done:0}]))
+ await pending
+ assert.equal(ui.run('tasks.length'),0)
+ assert.equal(ui.run('nav'),0)
+ assert.doesNotMatch(ui.html(),/此前授权数据|QATEST987654321/)
+})
+test('MCP initialization reports the same version as the installed package',async()=>{
+ const {rpc}=await import('./core.mjs')
+ const {result}=await rpc({id:1,method:'initialize',params:{}},{},'QA')
+ const pkg=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8'))
+ assert.equal(result.serverInfo.version,pkg.version)
+})

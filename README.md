@@ -12,3 +12,6 @@ For isolated DSH QA only, launch the isolated DSH host process with both TMS_QA_
 
 ## 1.1.0-test.7
 Test-branch preview: compact conversation composer, on-demand query mode and model options, preserved draft and visible conversation on model changes, IME keyboard handling, and safer isolated QA. Automated regression: 30 tests. Native DSH acceptance and real-data coverage of the air-split and import-clearance scenarios remain pending; not a production release.
+
+## 1.1.0-test.8
+Fixed manual-query vs late AI response races, error/empty result distinction, authorization context reset and stale follow-up responses, protocol-reported version, and narrow host layout constraints. Node tests include focused regressions for these issues. The test branch also contains CI for synthetic bridge browser tests and Node isolation on Linux/macOS; it does not replace native DSH or authorized real-data acceptance.

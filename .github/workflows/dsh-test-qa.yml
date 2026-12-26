@@ -1,0 +1,37 @@
+name: DSH test branch QA
+on:
+  push:
+    branches: [dsh-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    name: Node regression session isolation (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+  chromium:
+    name: Chromium render and interaction (synthetic bridge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test-only browser tooling
+        run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
+      - name: Install Chromium and runner dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Verify actual rendering and interactions
+        run: node --test qa/browser.test.mjs

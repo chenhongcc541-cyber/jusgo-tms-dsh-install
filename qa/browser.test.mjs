@@ -1,0 +1,132 @@
+import { chromium } from 'playwright'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+// This suite uses a synthetic DSH bridge. It tests actual browser rendering,
+// not the native DSH host, real model credentials, or production business APIs.
+const html=readFileSync(new URL('../ui.html',import.meta.url),'utf8')
+const fixture={
+ track:{masterBillNo:'QATEST987654321',polFiveCode:'CNSHA',podFiveCode:'AUMEL',milestoneName:'起运港离港延误',boxes:[{containerNo:'QATX1234567',milestoneName:'还空箱'},{containerNo:'QATX1234568',milestoneName:'还空箱'}]},
+ row:{shipmentNo:'QA-ORDER-10001',masterBill:'QATEST987654321',originStandardCode:'CNSHA',destinationStandardCode:'AUMEL',currentMilestoneCode:'RCVE'},
+ schedule:{vessel:'QA VESSEL',voyage:'V001',polCode:'CNSHA',podCode:'AUMEL',etd:'2027-01-01',eta:'2027-01-20',isTransit:0},
+}
+async function newPanel(browser,width,height){
+ const page=await browser.newPage({viewport:{width,height}})
+ const errors=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.setContent(html)
+ await page.evaluate(f=>{
+  let tasks=[],records=[]
+  window.qaRecords=records
+  const result=rows=>({structuredContent:{rows,total:rows.length,pages:1,page:0,queriedAt:new Date().toISOString()}})
+  const init=async p=>{
+   records.push({name:p.name,args:p.arguments})
+   if(p.name==='host_auth_status')return {structuredContent:{configured:{JUSLINK_KEY:true},remember:true,rememberAvailable:true}}
+   if(p.name==='tms_sky')return result(!p.arguments.number||[f.track.masterBillNo,...f.track.boxes.map(b=>b.containerNo)].includes(p.arguments.number)?[f.track]:[])
+   if(p.name==='tms_4pl')return result(!p.arguments.number||p.arguments.number===f.row.shipmentNo?[f.row]:[])
+   if(p.name==='tms_schedule')return result([f.schedule])
+   if(p.name==='tms_follow'){
+    tasks=[{id:'QA-LOCAL-TASK',ref:p.arguments.ref,who:p.arguments.who,what:p.arguments.what,due:p.arguments.when,done:0,events:[{kind:'created',at:new Date().toISOString()}]}]
+    return result(tasks)
+   }
+   if(p.name==='tms_check'){
+    tasks=tasks.map(t=>({...t,done:Number(p.arguments.done),events:[{kind:p.arguments.done?'completed':'reopened',at:new Date().toISOString()},...t.events]}))
+    return result(tasks)
+   }
+   if(p.name==='tms_chat')return {structuredContent:{answer:'已收到 QA 问题',results:[]}}
+   return result(tasks)
+  }
+  window.initTms(init,[{label:'跟随 DSH 当前会话'},{label:'测试模型 / long-model-name-12345678901234567890'}])
+ },fixture)
+ await page.waitForFunction(()=>document.querySelectorAll('.ledger .job').length>=2)
+ return {page,errors}
+}
+const launch=()=>chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE?{executablePath:process.env.CHROMIUM_EXECUTABLE}:{})})
+async function inspectLayout(page,expectComposer){
+ return page.evaluate(expectComposer=>{
+  let issues=[];const el=s=>document.querySelector(s),rect=s=>el(s)?.getBoundingClientRect()
+  const check=(b,m)=>{if(!b)issues.push(m)}
+  check(document.documentElement.scrollWidth<=innerWidth+1,'document horizontally overflows')
+  const header=rect('.top6'),nav=rect('.top6 nav'),tools=rect('.top6 .tools'),brand=rect('.top6 .wordmark')
+  check(tools.right<=innerWidth+1&&brand.left>=-1,'toolbar clips')
+  check(nav.left>=-1&&nav.right<=innerWidth+1&&nav.bottom<=header.bottom+1,'primary nav clips')
+  if(expectComposer){
+   const f=rect('.compact-composer'),chat=rect('.task-chat'),send=rect('.composer-toolbar .send'),settings=rect('.composer-settings'),q=rect('#q')
+   check(!!(f&&send&&settings&&q),'composer missing')
+   if(f&&send&&settings&&q){
+    check(send.right<=f.right+1&&q.right<=f.right+1&&send.left>=settings.right-1&&send.bottom<=f.bottom+1,'composer controls overlap')
+    check(send.width>=39&&send.height>=39&&getComputedStyle(el('.composer-toolbar .send')).color==='rgb(255, 255, 255)','send button size/contrast')
+    if(chat)check(f.bottom<=chat.bottom+1&&f.top>=chat.top-1&&f.left>=chat.left-1&&f.right<=chat.right+1,'composer clipped by chat panel')
+   }
+  }
+  const work=el('.v9work')
+  if(work)check(work.scrollWidth<=work.clientWidth+1,'workspace horizontally overflows')
+  return issues
+ },expectComposer)
+}
+test('actual Chromium: V9 four workspaces in desktop, narrow and short host sizes / both themes',async()=>{
+ const browser=await launch(),issues=[]
+ try{
+  for(const [w,h] of [[1440,900],[1024,768],[1024,520],[760,700],[520,650],[360,600]]){
+   const {page,errors}=await newPanel(browser,w,h)
+   for(const dark of [false,true]){
+    if(dark)await page.locator('[aria-label="明暗"]').click()
+    for(const state of ['home','tracking','detail','decision','follow','schedule']){
+     // Navigate using the exposed workflow state transitions; click-driven main flow tested separately.
+     await page.evaluate(state=>{
+      if(state==='home')move(0)
+      if(state==='tracking'){active=null;switchTo('sky');move(1)}
+      if(state==='detail')openRow('sky',0,1)
+      if(state==='decision'){openRow('sky',0,2);selectedOption=0;editingFollow=true;draw()}
+      if(state==='follow')move(3)
+      if(state==='schedule')switchTo('schedule')
+     },state)
+     const errors=await inspectLayout(page,state!=='follow')
+     for(const detail of errors)issues.push({width:w,height:h,theme:dark?'dark':'light',state,detail})
+    }
+   }
+   for(const error of errors)issues.push({width:w,height:h,error})
+   await page.close()
+  }
+  assert.deepEqual(issues,[])
+ }finally{await browser.close()}
+})
+test('actual Chromium: compact composer, mode/model settings, detail, decision, follow-up and return',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1024,768)
+  const button=(n,exact=true)=>page.getByRole('button',{name:n,exact})
+  await page.locator('#q').fill('QA draft')
+  await button('查询方式与模型设置').click()
+  await page.locator('dialog select[aria-label="对话模型"]').selectOption('1')
+  await button('取消').click()
+  assert.equal(await page.locator('#q').inputValue(),'QA draft')
+  await button('查询方式与模型设置').click()
+  await page.locator('dialog select[aria-label="对话模型"]').selectOption('1')
+  await button('确定').click()
+  assert.equal(await page.evaluate(()=>modelIndex),1)
+  assert.equal(await page.locator('#q').inputValue(),'QA draft')
+  await page.locator('#q').fill(fixture.track.masterBillNo)
+  await button('发送').click()
+  await page.waitForFunction(()=>document.querySelector('.detail6')?.innerText.includes('履约证据链'))
+  assert.match(await page.locator('.detail6').innerText(),/历史预警 · 待复核/)
+  await button('查询同航线船期').click()
+  await page.waitForFunction(()=>document.querySelector('.v9work')?.innerText.includes('QA VESSEL'))
+  await button('返回原业务').click()
+  assert.match(await page.locator('.detail6').innerText(),/履约证据链/)
+  await button('诊断与比选').click()
+  await page.locator('.option-row').first().click()
+  await button('加入持续跟进').click()
+  await button('取消').click()
+  await button('加入持续跟进').click()
+  await page.locator('input[type="datetime-local"]').fill('2027-01-01T10:00')
+  await button('确认跟进').click()
+  await page.waitForFunction(()=>document.querySelector('.follow-record'))
+  await button('完成本次检查').click()
+  await page.waitForFunction(()=>document.querySelector('.follow-record')?.innerText.includes('重新打开'))
+  await button('重新打开').first().click()
+  await page.waitForFunction(()=>document.querySelector('.follow-record')?.innerText.includes('待检查'))
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

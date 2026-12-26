@@ -1,6 +1,7 @@
 import {queryConnector} from './connector.mjs'
 import {chat} from './chat.mjs'
 import {readFileSync} from 'node:fs'
+const VERSION=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
 const HTML=readFileSync(new URL('./ui.html',import.meta.url),'utf8')
 const str={type:"string",maxLength:100},page={type:"integer",minimum:0,maximum:9999},schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false})
 const specs={
@@ -61,7 +62,7 @@ async function rpc(j,env,user){
  const error=(code,message)=>({id,jsonrpc:'2.0',error:{code,message}})
  const capabilities={tools:{},resources:{}}
  if(m==='server/discover')result={supportedVersions:['2026-07-28'],capabilities}
- else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:'1.1.0-qa-candidate.8'}}
+ else if(m==='initialize')result={protocolVersion:p.protocolVersion||'2025-06-18',capabilities,serverInfo:{name:'jusgo-tms',version:VERSION}}
  else if(m==='ping')result={}
  else if(m==='tools/list')result={tools}
  else if(m==='resources/list')result={resources:[{uri,name:'JusGO TMS',mimeType:'text/html;profile=mcp-app'}]}
