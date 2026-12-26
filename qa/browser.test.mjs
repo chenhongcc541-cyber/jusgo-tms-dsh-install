@@ -198,7 +198,7 @@ test('scoped question, cross-source evidence, escalation and back navigation sta
   const count=await page.evaluate(()=>qaRecords.length)
   await page.locator('#q').fill('这票有异常吗？')
   await page.getByRole('button',{name:'发送',exact:true}).click()
-  await page.locator('.talk .conversation').last().filter({hasText:'证据不足'}).waitFor()
+  await page.locator('.talk .conversation').last().filter({hasText:'节点编码 RCVE'}).waitFor()
   assert.equal(await page.evaluate(()=>qaRecords.length),count)
   await page.getByRole('button',{name:'诊断与比选'}).click()
   assert.match(await page.locator('.context-note').innerText(),/QA-ORDER-10001/)
