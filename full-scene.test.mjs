@@ -72,6 +72,18 @@ test('follow-up cannot save an incomplete plan; select, cancel, save, complete a
  await ui.run("saveTask('QA-TASK',true)");assert.match(ui.html(),/重新打开/);assert.match(ui.html(),/完成本次检查不会直接解除业务风险/)
  await ui.run("saveTask('QA-TASK',false)");assert.match(ui.html(),/重新打开检查/);assert.match(ui.html(),/完成本次检查/)
 })
+test('code-only milestones are not mislabeled as evidence insufficient or translated by guess',async()=>{
+ const ui=make(async p=>result(p.name==='tms_4pl'?[{shipmentNo:'QA-CODE-ONLY',currentMilestoneCode:'SST_BIN',traceUpdateTime:Date.now()}]:[]))
+ await ui.run('refresh()')
+ assert.match(ui.html(),/节点编码 SST_BIN · 名称待维护/)
+ assert.doesNotMatch(ui.html(),/证据不足 · 节点待核实/)
+ assert.doesNotMatch(ui.html(),/装船|已装船|已离港/)
+})
+test('missing node and code stays distinct from unknown code',async()=>{
+ const ui=make(async()=>result([{shipmentNo:'QA-NO-NODE'}]))
+ await ui.run('refresh()')
+ assert.match(ui.html(),/暂无运输节点/)
+})
 test('invalid date and same-port schedule never fetch; error differs from zero rows',async()=>{
  let count=0
  const ui=make(async()=>{count++;return {isError:true,content:[{text:'服务端连接失败或超时'}]}})

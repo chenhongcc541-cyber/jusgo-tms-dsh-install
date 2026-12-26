@@ -186,7 +186,7 @@ const val=x=>esc(typeof x==='number'&&x>1000000000000?new Date(x).toLocaleString
 const ref=r=>r.masterBillNo||r.shipmentNo||r.bookingNo||[r.vessel,r.voyage].filter(Boolean).join(' ')||r.boxes?.[0]?.containerNo||''
 const route=r=>[r.polFiveCode||r.polCode||r.originStandardCode,r.podFiveCode||r.podCode||r.destinationStandardCode].filter(Boolean).join(' → ')
 const ship=r=>String(r.isTransit)==='0'?'直达':String(r.isTransit)==='1'?'中转':'待核实'
-const status=r=>r.milestoneName||r.currentMilestoneCode||r.logisticsOrderStatusCode||(r.vessel?ship(r):'暂无节点')
+const status=r=>r.milestoneName||(r.currentMilestoneCode?'节点编码 '+r.currentMilestoneCode:null)||r.logisticsOrderStatusCode||(r.vessel?ship(r):'暂无运输节点')
 function returned(b){
  const s=String(b.milestoneName||b.eventDesc||'').trim()
  return !/未还空|待还空|还空超时|预计|计划|预约|not returned|pending/i.test(s)&&/还空|empty returned/i.test(s)
@@ -202,7 +202,10 @@ function assessment(r){
  if(resolved(node)&&boxAlert||issue&&n>0&&(n<boxes.length||boxAlert))return {label:'证据冲突',reason:'主单和箱级进度不一致，请按箱核对时间及未完成节点。',review:true}
  if(issue&&n&&n===boxes.length)return {label:'历史预警',reason:'全部已加载箱记录显示还空，原预警是否解除仍需核实。',review:true}
  if(issue)return {label:'当前异常',reason:'最新返回的单据或箱级节点标记异常，请核对更新时间和影响。',review:true}
- if(r.delayReason||!node||/待确认|未知|暂无节点/.test(node))return {label:'证据不足',reason:'缺少明确的当前节点，不能判断是否已恢复。',review:!!r.delayReason}
+ if(!node&&r.currentMilestoneCode)return {label:'节点待解析',reason:'接口返回节点编码但未返回业务名称；在字典核实前不推断业务进度。',review:false}
+ if(!node&&!r.logisticsOrderStatusCode)return {label:'暂无节点',reason:'当前记录未返回运输节点名称或编码。',review:false}
+ if(r.delayReason&&!node)return {label:'异常原因待核实',reason:'存在异常原因字段，但缺少对应节点名称。',review:true}
+ if(/待确认|未知|暂无节点/.test(node))return {label:'节点待解析',reason:'当前节点名称尚未明确。',review:false}
  return {label:'未见异常',reason:'当前返回节点未显示预警，不代表后续一定准时。'}
 }
 const risk=r=>!!assessment(r).review
@@ -216,7 +219,9 @@ function visibleStatus(r){
  if(a.label==='历史预警')return displayStatus(r)
  if(a.label==='证据冲突'||a.label==='已恢复')return a.label
  if(a.label==='当前异常')return '当前异常 · '+(r.milestoneName||'箱级预警')
- if(a.label==='证据不足')return '证据不足 · '+(labels[r.currentMilestoneCode]||'节点待核实')
+ if(a.label==='节点待解析'&&r.currentMilestoneCode)return '节点编码 '+r.currentMilestoneCode+' · 名称待维护'
+ if(a.label==='暂无节点')return '暂无运输节点'
+ if(a.label==='异常原因待核实')return '异常原因待核实'
  return status(r)
 }
 const norm=x=>String(x??'').trim().toUpperCase()

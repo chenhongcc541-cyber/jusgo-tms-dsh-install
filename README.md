@@ -29,3 +29,7 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 
 ## 1.1.0-test.12
 混合船期查询会检查已浏览页面是否重复。点击“分类复核”可按原条件分别查询直达和中转，每类最多 12 页。按承运人、船名、航次、起讫港、开到时间和运输方式核对。存在重复、查询中断、总数或已浏览航次不一致时保留原结果。复核后可返回原页。该检查不能证明舱位或运价。
+
+
+## 1.1.0-test.13 candidate
+Code-only 4PL milestones are no longer mislabeled as generic evidence-insufficient business states. When the API returns a milestone code without a localized name, the UI displays the raw code and marks its business name as pending dictionary maintenance; it does not guess a translated milestone. Records with neither a name nor code are shown separately as having no returned transport node. This is a safe display correction, not proof of the dictionary mapping. Live tenant dictionary lookup and native user-machine DSH acceptance remain pending.
