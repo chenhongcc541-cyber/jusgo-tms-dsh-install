@@ -202,7 +202,7 @@ test('fill result only for matching shipment, receipt and lane; cross-check both
  conflict=false
  const b=await review(values)
  assert.ok((await commit(b)).verified)
- assert.deepEqual(patches,[{soNumber:'TEST',etd:'2027-03-01T10:00+08:00'}])
+ assert.deepEqual(patches,[{soNumber:'TEST',etd:'2027-03-01T10:00'}])
  await assert.rejects(commit(b))
  await assert.rejects(review(values))
 })

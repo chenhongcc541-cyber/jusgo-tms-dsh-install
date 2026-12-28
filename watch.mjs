@@ -1,5 +1,6 @@
 // Machine-local, account-scoped watches. No mail or logistics writes.
 import {booking} from './booking.mjs'
+import {bookingToken} from './booking.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 const H=3600000
 const time=s=>typeof s==='number'&&s>1e12?s:typeof s==='string'&&/(Z|[+-]\d\d:\d\d)$/i.test(s)?Date.parse(s):NaN
@@ -122,7 +123,7 @@ export async function snapshot(w,env){
 export function createWatches(db,getConfig,read=snapshot,clock=Date.now,notify){
  let queue=Promise.resolve()
  async function run(a){
-  const env=getConfig(),key=env.JUSGO_KEY||env.JUSLINK_KEY
+  const env=getConfig(),resolved=bookingToken(env),key=resolved?.token
   if(!key)return {rows:[]}
   const owner=createHash('sha256').update(key).digest('hex')
   db.prepare('CREATE TABLE IF NOT EXISTS booking_watch(owner TEXT,id TEXT,body TEXT,PRIMARY KEY(owner,id))').run()
@@ -140,7 +141,7 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now,notify){
   const check=async w=>{
    try{evaluate(w,await read(w,env),clock())}
    catch{w.error='本次核验失败，保留上次记录';w.next=clock()+15*60000}
-   if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新加载授权范围')
+   if(bookingToken(getConfig())?.token!==key)fail('请重新加载授权范围')
    save(w);await deliver(w)
   }
   const w=rows.find(x=>x.id===String(a.id))
@@ -150,7 +151,7 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now,notify){
    if(item.sent&&(!Number.isFinite(time(item.sent))||time(item.sent)>clock()))fail('请填写已核实的发信时间')
    if(Boolean(item.node)!==Boolean(item.due)||item.due&&!Number.isFinite(time(item.due))||item.baseline&&!Number.isFinite(time(item.baseline)))fail('请核对节点与基准时间')
    evaluate(item,await read(item,env),clock())
-   if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新核对授权')
+   if(bookingToken(getConfig())?.token!==key)fail('请重新核对授权')
    save(item);rows.push(item);await deliver(item)
   }else if(a.action==='tick'){
    for(const item of rows.filter(x=>!x.paused&&x.next<=clock()))await check(item)
