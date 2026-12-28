@@ -35,4 +35,11 @@ config.DB={prepare(sql){
 export const handle=(j,signal)=>{const current=auth.config(),owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current,...signal&&{QA_SIGNAL:signal}},owner)}
 
 import {createWatches} from './watch.mjs'
-export const watchAction=createWatches(config.DB,()=>auth.config())
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+async function macAlert(){
+ if(process.platform!=='darwin'||qaMode||process.env.NODE_TEST_CONTEXT)return false
+ await promisify(execFile)('/usr/bin/osascript',['-e','display notification "有新的重要订舱异常，请打开跟进中心核对。" with title "国际海空 TMS"'],{timeout:5000})
+ return true
+}
+export const watchAction=createWatches(config.DB,()=>auth.config(),undefined,Date.now,macAlert)

@@ -172,3 +172,63 @@ test('cancel requires typed number and reason, rebook must use terminal source a
  assert.ok(next.verified&&next.id==='4'&&next.number==='QA-4')
  assert.deepEqual(s.writes,[['1/cancel','{"reason":"QA"}'],['1/rebook',undefined]])
 })
+
+test('fill result only for matching shipment, receipt and lane; cross-check both reads and refuse overwrite',async t=>{
+ const row={id:'1',orderNumber:'QA1',status:'BOOKING',confirmedReceiptId:'2',portOfLoading:'CNSHA',portOfDischarge:'USLAX'}
+ const result={shipmentId:'3',confirmedReceiptId:'2',portOfLoading:'CNSHA',portOfDischarge:'USLAX',vesselName:'Existing'}
+ const patches=[]
+ let conflict=false
+ t.mock.method(globalThis,'fetch',async(url,o)=>{
+  if(o.method==='PUT'){
+   assert.ok(url.endsWith('/shipments/3/booking-result'))
+   const body=JSON.parse(o.body)
+   patches.push(body);Object.assign(result,body)
+   return Response.json({success:true,data:null})
+  }
+  return Response.json({success:true,data:url.endsWith('/booking-orders/1')?row:conflict&&url.endsWith('shipmentId=3')?{...result,confirmedReceiptId:'8'}:result})
+ })
+ const api=bookingActions({getConfig:()=>({JUSGO_KEY:'fixture'}),allowed:()=>true})
+ const review=(values,extra={})=>api.run('host_booking_review',{id:'1',number:'QA1',action:'result',receiptId:'2',shipmentId:'3',values,...extra})
+ const commit=p=>api.run('host_booking_commit',{ticket:p.ticket,confirm:true,action:'result'})
+ const values={soNumber:'TEST',etd:'2027-03-01T10:00'}
+ await assert.rejects(review(values,{shipmentId:'9'}))
+ await assert.rejects(review({vesselName:'Replace'}))
+ await assert.rejects(review({blNumber:'excluded'}))
+ await assert.rejects(review({...values,eta:'2027-02-28T10:00'}))
+ const p=await review(values)
+ conflict=true
+ await assert.rejects(commit(p))
+ assert.equal(patches.length,0)
+ conflict=false
+ const b=await review(values)
+ assert.ok((await commit(b)).verified)
+ assert.deepEqual(patches,[{soNumber:'TEST',etd:'2027-03-01T10:00+08:00'}])
+ await assert.rejects(commit(b))
+ await assert.rejects(review(values))
+})
+test('existing copied addresses and attachments are visible and frozen before submitting',async t=>{
+ const s=rig(t)
+ s.row.emailCc='copy@example.invalid'
+ s.row.attachments=[{id:'90',fileName:'qa.txt',fileSize:5,filePath:'private'}]
+ const a=await s.review(submit)
+ assert.equal(a.review.emailCc,s.row.emailCc)
+ assert.equal(a.review.files[0].name,'qa.txt')
+ assert.ok(!JSON.stringify(a).includes('private'))
+ s.row.attachments[0].fileSize=8
+ await assert.rejects(s.commit(a))
+ s.row.emailCc='bad'
+ await assert.rejects(s.review(submit))
+ assert.equal(s.writes.length,0)
+})
+test('supplier replacement requires terminal origin and a different mail agent',async t=>{
+ const s=rig(t),a={...create,replacing:{id:key,number:'BK-QA'}}
+ await assert.rejects(s.review(a))
+ s.row.status='CANCELLED'
+ await assert.rejects(s.review(a))
+ s.row.forwarderId='55'
+ const v=await s.review(a)
+ assert.equal(v.review.replacing,'BK-QA')
+ s.row.status='BOOKING'
+ await assert.rejects(s.commit(v))
+ assert.equal(s.writes.length,0)
+})

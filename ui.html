@@ -465,8 +465,8 @@ function dashboard(){
  const connected=['4pl','sky'].filter(k=>data[k]).length
  return `<div class="hello">${skyArt()}<div class="date6">${today()}　·　国际海空 TMS</div><h1>今天有哪些运输任务？</h1><p>${connected?'<b>'+esc(String(rows.length))+' 条</b> 当前已加载业务 · '+riskRows.length+' 条已识别异常 · '+(errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进':due.length+' 项待跟进'):'业务连接尚未就绪，连接后查看运输任务、履约进度与风险。'}</p></div>
  <div class="ask6">${homeTalk()}${composerV9()}<div class="pills">${B('4pl','海运履约','ship')+B('book','订舱协同','doc')+B('air','空运分批','air')+B('schedule','船期比选','cal')+B('import','进口放行','doc')}</div></div>
- ${watchBoard()}<div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${refreshWarnings()}${nodeNotice(rows.filter(x=>x.k==='4pl').map(x=>x.r))}${ledger(rows)}</section>
- <section class="block6 next6"><div class="bar"><div class="row">${star(22)}<h2>优先行动</h2></div>${btn('全部跟进','move(3)')}</div>${riskRows.slice(0,4).map(({r,k,j})=>`<div class="urgent"><div class="bar"><b>${val(visibleStatus(r))}</b><small class="orange">需处理</small></div><small>${val(ref(r))}</small><p>${advice(r)}</p>${btn('核对异常',"openRow('"+k+"',"+j+",2)")}</div>`).join('')||(connected===2?'<div class="v9empty compact">当前已识别节点中暂无异常。</div>':'<div class="v9empty compact">'+ico('alert',23)+'<b>等待业务连接</b><small>数据尚未获取，不代表没有异常。</small><button type="button" data-a="info" class="link">连接智链</button></div>')}<h3>近期跟进</h3>${errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进…':due.slice(0,3).map(x=>'<p>'+val(x.ref)+' · '+val(x.due)+'</p>').join('')||'<small>暂无待检查事项</small>'}</section></div>`
+ <div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${refreshWarnings()}${nodeNotice(rows.filter(x=>x.k==='4pl').map(x=>x.r))}${ledger(rows)}</section>
+ <section class="block6 next6"><div class="bar"><div class="row">${star(22)}<h2>优先行动</h2></div>${btn('全部跟进','move(3)')}</div>${watchBoard()}${riskRows.slice(0,4).map(({r,k,j})=>`<div class="urgent"><div class="bar"><b>${val(visibleStatus(r))}</b><small class="orange">需处理</small></div><small>${val(ref(r))}</small><p>${advice(r)}</p>${btn('核对异常',"openRow('"+k+"',"+j+",2)")}</div>`).join('')||(connected===2?'<div class="v9empty compact">当前已识别节点中暂无异常。</div>':'<div class="v9empty compact">'+ico('alert',23)+'<b>等待业务连接</b><small>数据尚未获取，不代表没有异常。</small><button type="button" data-a="info" class="link">连接智链</button></div>')}<h3>近期跟进</h3>${errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进…':due.slice(0,3).map(x=>'<p>'+val(x.ref)+' · '+val(x.due)+'</p>').join('')||'<small>暂无待检查事项</small>'}</section></div>`
 }
 function related(){if(!active?.r.masterBill)return;return beginRelated('sky',{number:active.r.masterBill,kind:'MASTER_BILL'})}
 function compare(){if(!active||active.k==='schedule')return;let r=active.r;return beginRelated('schedule',{pol:r.polFiveCode||r.polCode||r.originStandardCode||'',pod:r.podFiveCode||r.podCode||r.destinationStandardCode||'',etd:today(),mode:'all',carrier:''})}
@@ -617,7 +617,7 @@ function readBooking(page=0,check=false){
   return {result:await call('orders',{number:bk.query,page})}
  })
 }
-const bookTitles={receiptId:'回执编号',portOfLoading:'起运港代码',portOfDischarge:'目的港代码',eventName:'操作',createdTime:'操作时间',createdBy:'操作人',cargoReadyDate:'货好时间',cargoDescription:'货物信息',boxes:'箱型箱量',designatedCarrier:'指定船司',orderNumber:'订舱单号',requirementNo:'需求编号',shipperName:'货主',forwarderName:'货代',processingStatus:'处理状态',status:'状态',subStatus:'子状态',receiptType:'回执类型',responseTime:'回复时间',quoteStatus:'报价状态',acceptStatus:'接单状态',carrierName:'船公司',vesselName:'船名',voyageNumber:'航次',carrierBookingNo:'船司订舱号',soNumber:'放舱号',polName:'起运港',podName:'目的港',etd:'预计离港',eta:'预计到港',cargoType:'货物类型',quantity:'数量',lastUpdateTime:'更新时间',expiryTime:'有效期至'}
+const bookTitles={shipmentId:'关联运单 ID',receiptId:'回执编号',portOfLoading:'起运港代码',portOfDischarge:'目的港代码',eventName:'操作',createdTime:'操作时间',createdBy:'操作人',cargoReadyDate:'货好时间',cargoDescription:'货物信息',boxes:'箱型箱量',designatedCarrier:'指定船司',orderNumber:'订舱单号',requirementNo:'需求编号',shipperName:'货主',forwarderName:'货代',processingStatus:'处理状态',status:'状态',subStatus:'子状态',receiptType:'回执类型',responseTime:'回复时间',quoteStatus:'报价状态',acceptStatus:'接单状态',carrierName:'船公司',vesselName:'船名',voyageNumber:'航次',carrierBookingNo:'船司订舱号',soNumber:'放舱号',polName:'起运港',podName:'目的港',etd:'预计离港',eta:'预计到港',cargoType:'货物类型',quantity:'数量',lastUpdateTime:'更新时间',expiryTime:'有效期至'}
 function bookFacts(r){
  const facts=Object.entries(bookTitles).filter(([key])=>['string','number'].includes(typeof r?.[key])&&r[key]!=='')
  return facts.length?'<div class="facts">'+facts.map(([key,title])=>'<div><small>'+title+'</small><br><b>'+val(r[key])+'</b></div>').join('')+'</div>':'<p>记录已返回，暂无可展示的业务字段。</p>'
@@ -647,16 +647,46 @@ function cancel20(){
   reviewBooking('cancel',{typedNumber:a.get('number'),reason:a.get('reason')})
  }
 }
+function fillResult21(i){
+ const state=bk,r=bk.extra.rows[i]
+ const fields=['soNumber','vesselName','voyageNumber','etd','eta'].filter(k=>!r[k])
+ modal19('补录订舱结果 · '+bk.row.orderNumber,'<p>仅填已核实的空缺字段，时间为北京时间。已存在的数据保持不变。</p>'+bookFacts(r)+'<form class="inputs" id="result21">'+fields.map(k=>'<label>'+bookTitles[k]+'<input name="'+k+'" maxlength="100" type="'+(['etd','eta'].includes(k)?'datetime-local':'text')+'"></label>').join('')+'<button class="primary">核对本次补录</button></form>')
+ $('#result21').onsubmit=e=>{
+  e.preventDefault()
+  if(state!==bk||bk.extra?.rows[i]!==r)return
+  const values=Object.fromEntries(new FormData(e.currentTarget))
+  $('dialog').close()
+  reviewBooking('result',{values,shipmentId:r.shipmentId,receiptId:r.confirmedReceiptId})
+ }
+}
+async function switchAgent21(){
+ const row=bk.row,state=bk
+ if(bk.wait||bk.writing||!confirm('从已终止的 '+row.orderNumber+' 提取需求，替换本机未保存的输入？需另选货代、核对船期和确认新草稿。'))return
+ await bookRun(async()=>{
+  const x=await call('booking',{operation:'getBookingOrder_1',input:JSON.stringify({path:{id:row.id}})})
+  if(bk!==state||bk.row!==row)return {}
+  const r=x.rows[0]
+  if(!r?.forwarderId||String(r.id)!==String(row.id)||r.orderNumber!==row.orderNumber||r.status!==row.status||!['CANCELLED','CANCELED','REJECTED','BOOKING_FAILED','FAILED','CLOSED'].includes(r.status))throw Error('原单状态或货代待核实，请重新查单。')
+  const boxes=(r.containers||[]).map(v=>v.quantity+'×'+(v.containerTypeCode||v.containerType)).join('，')
+  bk=freshBooking()
+  bk.request={company:r.shipperName||'',pol:r.portOfLoading||'',pod:r.portOfDischarge||'',date:dayText(r.cargoReadyDate),boxes,cargo:r.cargoDescription||''}
+  bk.replacing={id:r.id,number:r.orderNumber,forwarderId:r.forwarderId}
+  bk.source=r.orderNumber+' · 更换货代，请重选货代及船期'
+  enterBooking('','draft')
+  return {}
+ })
+}
+
 function actions20(r){
  if(!r.orderNumber||authState.bookingWrite===false||!r.status)return ''
  const end=/^(CANCELLED|CANCELED|REJECTED|BOOKING_FAILED|FAILED|CLOSED)$/.test(r.status)
- return '<div class="booking-actions">'+(r.status==='DRAFT'?btn('核对提交信息',"reviewBooking('submit')",'primary'):end?btn('核对重新订舱',"reviewBooking('rebook')",'btn'):btn('申请取消订舱','cancel20()','btn'))+'</div>'+reviewCard()
+ return '<div class="booking-actions">'+(r.status==='DRAFT'?btn('核对提交信息',"reviewBooking('submit')",'primary'):end?btn('换货代重新填写','switchAgent21()','btn')+btn('核对重新订舱',"reviewBooking('rebook')",'btn'):btn('申请取消订舱','cancel20()','btn'))+'</div>'+reviewCard()
 }
 function decision20(v,r){
- const name={accept:'确认货代回执',rebook:'重新订舱',cancel:'取消订舱'}[v.action]
+ const name={result:'补录订舱结果',accept:'确认货代回执',rebook:'重新订舱',cancel:'取消订舱'}[v.action]
  const cost=(r.costs||[]).map(c=>'<p>'+val(c.containerType)+' · '+val(c.feeItemName)+'　'+val(c.billingQuantity)+' '+val(c.billingUnit)+' × '+val(c.unitPrice)+' '+val(c.currency)+' · '+(c.isOptional?(c.confirm?'已选择':'未选择'):'必选')+'　'+esc(c.remark||'')+'</p>').join('')
  return '<section id="booking-review" class="box review-card"><h3>请核对 · '+name+'</h3>'+bookFacts(r)+
- '<p class="orange">'+({accept:'将按回执绑定货代及费用。确认不代表已放舱。',rebook:'将基于终止的原单创建新订舱单，需另行核实新单状态。',cancel:'将取消原订舱，可能通知货代。原因：'+esc(r.reason||'')})[v.action]+'</p>'+
+ '<p class="orange">'+({result:'仅向当前关联运单补录以上空缺字段，确认后将按订舱单和运单分别回查。',accept:'将按回执绑定货代及费用。确认不代表已放舱。',rebook:'将基于终止的原单创建新订舱单，需另行核实新单状态。',cancel:'将取消原订舱，可能通知货代。原因：'+esc(r.reason||'')})[v.action]+'</p>'+
  (v.action==='accept'?cost||'<p>回执未列费用，运价待核实。</p>':'')+
  btn('放弃操作','invalidateReview();draw()','btn')+(v.enabled&&v.ticket?btn('已核对，'+name,'commitBooking()','primary'):'只读预览')+'</section>'
 }
@@ -664,6 +694,7 @@ function row20(r,i){
  const accept=bk.extraOp==='listReceipts'&&r.canBeConfirmed===true&&r.isExpired===false&&r.status==='PENDING'&&authState.bookingWrite!==false
  const mail=r.mailRecord
  return '<article>'+bookFacts(r)+(mail?'<p>回执邮件 · '+val(mail.subject)+' · '+val(mail.senderEmail)+' · '+val(mail.sendTime)+'</p>':'')+
+ (bk.extraOp==='getBookingResult'&&r.shipmentId&&r.confirmedReceiptId&&authState.bookingWrite!==false&&['soNumber','vesselName','voyageNumber','etd','eta'].some(k=>!r[k])?btn('补录订舱结果','fillResult21('+i+')','btn'):'')+
  (accept?btn('核对回执及费用',"reviewBooking('accept',{receiptId:bk.extra.rows["+i+"].id})",'btn'):'')+'</article>'
 }
 
@@ -774,7 +805,7 @@ async function reviewBooking(action,extra={}){
  invalidateReview()
  const state=bk,version=bk.reviewId
  const row=bk.row||bk.receipt
- const input=action==='create'?{action,request:{...bk.request},sailing:bk.selected,forwarderId:bk.agent?.id}:{...extra,action,id:row.id,number:row.orderNumber||row.number}
+ const input=action==='create'?{action,request:{...bk.request},sailing:bk.selected,forwarderId:bk.agent?.id,replacing:bk.replacing}:{...extra,action,id:row.id,number:row.orderNumber||row.number}
  await bookRun(async()=>{
   const review=await panelBooking('review',input)
   if(bk!==state||version!==bk.reviewId)return {}
@@ -786,9 +817,10 @@ function reviewCard(){
  const v=bk.review
  if(!v)return '<div id="booking-review"></div>'
  const r=v.review,create=v.action==='create'
- if(['accept','rebook','cancel'].includes(v.action))return decision20(v,r)
+ if(['accept','rebook','cancel','result'].includes(v.action))return decision20(v,r)
  return '<section id="booking-review" class="box review-card"><h3>'+(!v.enabled?'订舱预览':create?'确认创建订舱草稿':'确认提交订舱单')+' · JusGO UAT</h3>'+
- bookFacts(r)+'<p>货代主邮箱　'+val(r.emailToForwarder)+'　·　无抄送，无附件</p>'+
+ bookFacts(r)+'<p>货代主邮箱　'+val(r.emailToForwarder)+'　·　抄送 '+(r.emailCc?esc(r.emailCc):'无')+'　·　附件 '+(r.files?.length?r.files.map(f=>esc(f.name)+' ('+val(f.size)+' B · '+val(f.id)+')').join('、'):'无')+'</p>'+
+ (r.replacing?'<p class="orange">原订舱单 '+esc(r.replacing)+' 已终止，请核对新货代。</p>':'')+
  (create?'<p>已核对同航线 '+val(r.checked)+' / '+val(r.total)+' 票。'+(r.similar?.length?'同货主候选单号 '+r.similar.map(val).join('、')+'，请确认本票未重复。':'请确认尚未从订舱需求转单。')+'</p>':'<p class="orange">提交将改变草稿状态，可能触发 JusGO 向上述货代发送正式委托。请确认收件人和委托内容，无需另发邮件。</p>')+
  '<p>请核对当前 JusGO 账户的租户与组织。写入权限以 JusGO 实际回执为准。无新增费用项，运价待确认。</p>'+
  (!v.enabled?'<p class="orange">当前 DSH 已限制写入。本次仅预览，未创建或提交。</p>':'')+
@@ -913,13 +945,13 @@ function watchSetup(){
  const r=bk.row
  if(!r?.orderNumber)return
  const target={id:String(r.id),number:r.orderNumber}
- modal19('监控 · '+r.orderNumber,'<p>DSH 运行期间每 4 小时核对 JusGO，重启后补查。本地提醒不会向外发信。时间按北京时间填写。</p><form id="monitor19" class="inputs"><label>已核实发信时间（无凭证留空）<input type="datetime-local" name="sent"></label><label>计划到港（留空以首次有效 ETA 为基准）<input type="datetime-local" name="baseline"></label><label>跟踪节点代码<input name="node" placeholder="按 JusGO 状态时间线"></label><label>节点计划时间<input type="datetime-local" name="due"></label><p role="alert" id="watchAlert"></p><button class="primary">确认开始监控</button></form>')
+ modal19('监控 · '+r.orderNumber,'<p>DSH 运行期间每 4 小时核对 JusGO，重启后补查。本地提醒不会向外发信。时间按北京时间填写。</p><form id="monitor19" class="inputs"><label>已核实发信时间（无凭证留空）<input type="datetime-local" name="sent"></label><label>计划到港（留空以首次有效 ETA 为基准）<input type="datetime-local" name="baseline"></label><label>跟踪节点代码<input name="node" placeholder="按 JusGO 状态时间线"></label><label>节点计划时间<input type="datetime-local" name="due"></label><label><input type="checkbox" name="desktop" style="width:auto">启用 Mac 重要异常通知（不含业务数据）</label><p role="alert" id="watchAlert"></p><button class="primary">确认开始监控</button></form>')
  $('#monitor19').onsubmit=async e=>{
   e.preventDefault()
   if(watchBusy||bk.row!==r)return
   const a=Object.fromEntries(new FormData(e.currentTarget))
   for(const k of ['sent','baseline','due'])if(a[k])a[k]+=':00+08:00'
-  if(await watch19('start',0,{...a,...target}))$('dialog').close()
+  if(await watch19('start',0,{...a,...target,desktop:a.desktop==='on'}))$('dialog').close()
   else if($('#watchAlert'))$('#watchAlert').textContent=watchError
  }
 }
@@ -941,6 +973,10 @@ async function watch19(action='list',i=0,params={}){
  finally{if(version===watchVersion)watchBusy=false}
 }
 function watchBoard(full=false,number=''){
+ if(!full){
+  const risks=watches.flatMap(w=>Object.values(w.issues).filter(x=>x.state!=='closed').map(x=>({x,w}))).sort((a,b)=>a.x.level.localeCompare(b.x.level)||a.w.next-b.w.next)
+  return (watchError?'<p class="orange">'+esc(watchError)+'</p>':'')+(risks.length?'<div class="urgent" role="status"><b>订舱待处理 · '+risks.length+'</b>'+risks.slice(0,3).map(({w,x})=>'<p '+(x.unread&&x.level!=='P3'?'role="alert"':'')+'>'+esc(x.level+' · '+w.number+' · '+x.label)+'</p>').join('')+btn('全部订舱跟进','move(3)','btn')+'</div>':'')
+ }
  const out=watches.map((w,i)=>{
   if(number&&number!==w.number)return ''
   const s=w.snapshot||{},issues=Object.values(w.issues)
@@ -955,7 +991,7 @@ function watchBoard(full=false,number=''){
   (w.error?'<p class="orange">'+esc(w.error)+'</p>':'')+
   (alert?'<p role="alert" class="orange">重要异常待处理　'+btn('已读',"watch19('ack',"+i+")")+'</p>':'')+card+
   (full?'<div class="facts">'+[['基准 ETA',w.baseline],['最新 ETD',s.etd],['最新 ETA',s.eta],['已核实发信',w.sent],['回执时间',w.reply],['船名航次',[s.vessel,s.voyage].filter(Boolean).join(' ')],['放舱号',s.so],['回执判定',s.outcome],['信件核对',s.conflict?'存在冲突':s.mail?.sender?'已匹配':'待核实']].map(([k,v])=>'<div><small>'+k+'</small><br>'+val(v)+'</div>').join('')+'</div><p>'+esc(s.note||'')+'</p>'+mail20(w)+'<small>'+esc((s.gaps||[]).join(' · '))+'</small>'+
-  '<div class="pills">'+(w.sent?'':btn('登记发信时间','sent19('+i+')','btn'))+btn('立即复核',"watch19('refresh',"+i+")",'btn')+btn(w.paused?'恢复监控':'暂停监控',"watch19('pause',"+i+")")+
+  '<div class="pills">'+(w.sent?'':btn('登记发信时间','sent19('+i+')','btn'))+btn('立即复核',"watch19('refresh',"+i+")",'btn')+btn(w.desktop?'关闭 Mac 提醒':'开启 Mac 提醒',"watch19('desktop',"+i+",{enabled:"+(!w.desktop)+"})")+btn(w.paused?'恢复监控':'暂停监控',"watch19('pause',"+i+")")+
   (open.some(x=>x.key==='pending'||x.key.startsWith('mail'))?btn('起草跟进邮件','followMail19('+i+')','btn'):'')+'</div>':btn('查看监控与处置','move(3)'))+'</article>'
  }).join('')
  return (watchError?'<p class="orange">'+esc(watchError)+'</p>':'')+(out?'<section class="monitor19"><h3>订舱监控 · 本机</h3>'+out+'</section>':'')

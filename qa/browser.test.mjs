@@ -378,3 +378,26 @@ test('booking ambiguity and destructive actions require user choices; leaving re
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('V9 result correction shows only missing fields, ties preview to order and shipment, never posts on preview',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1120,640)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await page.evaluate(()=>{
+   bookingMode=true;bk.tab='orders';bk.row={id:'42',orderNumber:'QA-42',status:'BOOKING'}
+   bk.extraOp='getBookingResult';bk.extra={title:'订舱结果',rows:[{shipmentId:'77',confirmedReceiptId:'2',vesselName:'EXISTING'}]};draw()
+  })
+  await button('补录订舱结果').click({timeout:5000})
+  assert.equal(await page.locator('dialog input[name=vesselName]').count(),0)
+  await page.locator('dialog input[name=soNumber]').fill('QA-SO')
+  await button('核对本次补录').click()
+  await button('放弃操作').click({timeout:5000})
+  const writes=await page.evaluate(()=>window.qaRecords.filter(x=>['host_booking_review','host_booking_commit'].includes(x.name)))
+  assert.equal(writes.length,1)
+  assert.equal(writes[0].name,'host_booking_review')
+  assert.equal(writes[0].args.shipmentId,'77')
+  assert.equal(writes[0].args.id,'42')
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

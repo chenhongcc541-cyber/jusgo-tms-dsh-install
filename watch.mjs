@@ -15,7 +15,7 @@ function change(w,key,level,label,active,now){
   if(issue.state==='open')return
   issue.state='open'
   issue.events.push({at:now,event:issue.events.length?'复发重开':'触发'})
-  issue.unread=true
+  issue.unread=true;issue.notice=null
  }else if(issue.state==='open'){
   issue.state=level==='P3'?'closed':'review'
   issue.events.push({at:now,event:level==='P3'?'核实恢复后自动关闭':'已恢复，待货主确认'})
@@ -119,7 +119,7 @@ export async function snapshot(w,env){
   note:matched?safe(record.aiSummary):'',conflict:!!conflict,receiptCount:same.length,
   gaps:[!receipts&&'回执未读取',!result&&'结果未读取',!linked&&'放舱依据待核实',row.mailAnalysisRecordId&&!matched&&'邮件归属待核实',!Number.isFinite(time(linked&&out.eta||row.eta))&&'到港时间或时区待核实'].filter(Boolean)}
 }
-export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
+export function createWatches(db,getConfig,read=snapshot,clock=Date.now,notify){
  let queue=Promise.resolve()
  async function run(a){
   const env=getConfig(),key=env.JUSGO_KEY||env.JUSLINK_KEY
@@ -128,21 +128,30 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
   db.prepare('CREATE TABLE IF NOT EXISTS booking_watch(owner TEXT,id TEXT,body TEXT,PRIMARY KEY(owner,id))').run()
   const rows=db.prepare('SELECT body FROM booking_watch WHERE owner=?').bind(owner).all().results.map(x=>JSON.parse(x.body))
   const save=w=>db.prepare('INSERT OR REPLACE INTO booking_watch VALUES(?,?,?)').bind(owner,w.id,JSON.stringify(w)).run()
+  async function deliver(w){
+   const alerts=Object.values(w.issues).filter(x=>x.level!=='P3'&&x.unread&&x.state==='open'&&!x.notice)
+   if(!w.desktop||!alerts.length||w.error||!notify)return
+   const mark=event=>{for(const x of alerts){x.notice=event;x.events.push({event,at:clock()})}save(w)}
+   mark('已请求本机通知')
+   let accepted=false
+   try{accepted=await notify()===true}catch{}
+   mark(accepted?'已提交 macOS，展示待核实':'本机通知不可用，保留工作台提醒')
+  }
   const check=async w=>{
    try{evaluate(w,await read(w,env),clock())}
    catch{w.error='本次核验失败，保留上次记录';w.next=clock()+15*60000}
    if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新加载授权范围')
-   save(w)
+   save(w);await deliver(w)
   }
   const w=rows.find(x=>x.id===String(a.id))
   if(a.action==='start'){
    if(!orderId(a.id)||!safe(a.number)||safe(a.number)!==a.number||safe(a.node||'')!==(a.node||'')||w)fail('请核对订舱单，避免重复监控')
-   const item={id:String(a.id),number:safe(a.number),issues:{},node:safe(a.node),due:a.due,sent:a.sent,baseline:a.baseline}
+   const item={id:String(a.id),number:safe(a.number),issues:{},desktop:a.desktop===true,node:safe(a.node),due:a.due,sent:a.sent,baseline:a.baseline}
    if(item.sent&&(!Number.isFinite(time(item.sent))||time(item.sent)>clock()))fail('请填写已核实的发信时间')
    if(Boolean(item.node)!==Boolean(item.due)||item.due&&!Number.isFinite(time(item.due))||item.baseline&&!Number.isFinite(time(item.baseline)))fail('请核对节点与基准时间')
    evaluate(item,await read(item,env),clock())
    if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新核对授权')
-   save(item);rows.push(item)
+   save(item);rows.push(item);await deliver(item)
   }else if(a.action==='tick'){
    for(const item of rows.filter(x=>!x.paused&&x.next<=clock()))await check(item)
   }else if(a.action!=='list'){
@@ -154,7 +163,8 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
    }else if(a.action==='refresh')await check(w)
    else if(a.action==='close'&&a.confirm===true){await check(w);closeIssue(w,a.issue,clock());save(w)}
    else if(a.action==='pause'){w.paused=!w.paused;save(w)}
-   else if(a.action==='ack'){for(const x of Object.values(w.issues))x.unread=false;save(w)}
+   else if(a.action==='desktop'){w.desktop=a.enabled===true;save(w);await deliver(w)}
+   else if(a.action==='ack'){for(const x of Object.values(w.issues))if(x.unread&&x.state!=='closed'){x.unread=false;x.events.push({at:clock(),event:'工作台已读'})}save(w)}
    else fail('请核对监控操作')
   }
   return {rows}

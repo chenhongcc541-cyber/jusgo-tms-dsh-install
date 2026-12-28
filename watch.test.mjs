@@ -112,3 +112,24 @@ test('grouped receipts, authenticated correspondence, duplicate suppression and 
  group.forwarderId=3
  assert.ok(!(await read()).inboxChecked)
 })
+
+test('desktop notification is opt-in, contains no order input, and de-duplicates through restart and recovery',async()=>{
+ const db=new DatabaseSync(':memory:')
+ const store={prepare(sql){const q=db.prepare(sql);let args=[]
+  return {bind(...a){args=a;return this},run:()=>q.run(...args),all:()=>({results:q.all(...args)})}}}
+ let calls=0,recovered=false
+ const action=a=>createWatches(store,()=>({JUSGO_KEY:'qa-only'}),async()=>recovered?{confirmed:true}:{failure:true},()=>t,async(...args)=>{assert.equal(args.length,0);calls++;return true})(a)
+ await action({action:'start',number:'QA',id:'1'})
+ assert.equal(calls,0)
+ await action({action:'desktop',enabled:true,id:'1'})
+ await action({action:'refresh',id:'1'})
+ assert.equal(calls,1)
+ const w=(await action({action:'ack',id:'1'})).rows[0]
+ assert.equal(w.issues.failure.events.at(-1).event,'工作台已读')
+ recovered=true
+ await action({action:'refresh',id:'1'})
+ recovered=false
+ await action({action:'refresh',id:'1'})
+ assert.equal(calls,2)
+ db.close()
+})
