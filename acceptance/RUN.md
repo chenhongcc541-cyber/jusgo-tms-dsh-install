@@ -1,4 +1,22 @@
 # DSH Agent 自动验收
+## 强制读取与报告
+
+开始前读取 acceptance/MATRIX.md。下文是执行顺序，矩阵是逐项判定标准，优先于摘要和历史版本说明。验收基准来自冻结的 V9 要求，不能用当前界面给自身定标准。36 项中 34 项必测，另 2 项历史范围外，分列报告。不得只运行 check.sh、npm test、演练或目测首页就声称通过。不得以演练包的不联网约束跳过真实宿主和业务验收。
+
+在仓库根目录执行以下命令。每个最终受测提交单独生成空白报告，禁止覆盖旧证据。目录仅供本机使用。
+
+```sh
+umask 077
+proof=$(mktemp -d "${TMPDIR:-/tmp}/tms-proof.XXXXXXXX")
+node acceptance/evidence.mjs --template > "$proof/report.json"
+```
+
+逐行记录实际观察 actual 和真实证据文件的相对路径，每项按场景截取独立材料。native 为 DSH 宿主记录，interaction 为实际操作轨迹；light、dark 为两主题 PNG 截图，metrics 为各分辨率测量；uat 为脱敏接口或业务记录，readback 为独立回查，audit 为对照和审计。主线 caseAlias 使用同一匿名别名并在本机核实映射。禁止把密钥、原始业务资料或验收报告提交到仓库。
+
+逐项标 pass、fail、blocked 或 pending，历史项保持 excluded。所有子情形通过才可标 pass。汇总 openP0、openP1，另从原始证据复核请求、回包、截图、权限、写入及业务副作用，完成才设 independentReview 为 true。不得伪造或复制证据。
+
+第 8 步更新目标分支之前必须运行 `node acceptance/evidence.mjs "$proof/report.json"`。失败立即停止发布。该脚本仅核验材料结构、版本、缺项、重复和主线别名，无法证明业务真实性，不能代替独立复核，不会自动推送或设置 Git 服务端分支保护。变更提交后重新验收。
+
 在独立工作树运行，记录当前候选提交与目标分支初始提交。只处理插件。读取本目录 skills 下全部 SKILL.md 和引用资料。设计及产品验收为公开精简版，设计基线使用仓库已有 ui.html。聊天演练仅作离线测试。私有基准、测试数据和身份信息只在获授权本机使用，不写入仓库或公开日志。
 
 1. 根目录运行 bash acceptance/check.sh。参照仓库已有 CI 工作流在隔离环境执行真实渲染、原生宿主安装和交互测试。备份原配置。核对实际加载版本，验证升级、重启、模型切换和回退。禁止对日常配置执行清理或合成测试。

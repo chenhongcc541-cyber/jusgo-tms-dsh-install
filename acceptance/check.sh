@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 npm test
+node --test acceptance/evidence.test.mjs
 cd acceptance/skills/international-tms-chat-qa
 node scripts/run.mjs test
 node scripts/run.mjs demo >/dev/null
