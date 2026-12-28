@@ -1,0 +1,100 @@
+[
+  {
+    "id": "sea-review",
+    "title": "整箱出口履约核对",
+    "fields": "输入 4PL 运单号、主提单号 / 订舱号 / 箱号及两港五字码",
+    "systems": "4PL · 天眼 · JusGO",
+    "flow": "itms_review 传 mode=SEA、shipmentNo、number、numberType、pol、pod，可选 etd。按运单、订阅、实绩、船期四行列证据。只把船期用作参考，不据此判定订舱成功、甩柜或离港。多条时请用户选择 subscriptionId 后重查。"
+  },
+  {
+    "id": "sail",
+    "title": "船期比选与挂靠港",
+    "fields": "两港五字码、开船日或未来周数",
+    "systems": "JusGO",
+    "flow": "先用 itms_schedule 分别按 direct 和 transit 查，标注分页。取用户关心的方案用 itms_schedule_detail 按 solutionCode 或 id 查详情。有明确 9 位 MMSI 再查 itms_schedule_port_call。按 ETD、ETA、中转点排序，不推断舱位或运价。"
+  },
+  {
+    "id": "sea-track",
+    "title": "查柜及到港预判",
+    "fields": "主提单号、订舱号或箱号及其类型",
+    "systems": "天眼",
+    "flow": "按 SEA 精确查询，唯一匹配后查 all。分箱列出装船、离港、中转、到港与预警。多箱不合成整票已到港。"
+  },
+  {
+    "id": "reroute",
+    "title": "延误与备选船期",
+    "fields": "海运编号及类型、两港、最迟到达时间",
+    "systems": "天眼 · JusGO",
+    "flow": "先查 SEA 轨迹及 arrival_analysis。仅当未出运且用户需要备选时，按两港和时间查船期、详情。已出运则核实中转和目的港接货。列出预计偏差、待核实原因、货代沟通草稿，禁止改订。"
+  },
+  {
+    "id": "sea-import",
+    "title": "进口到港与放行核对",
+    "fields": "主提单号、关务地区、报关单号或对应关务编号",
+    "systems": "天眼",
+    "flow": "分别查 SEA 到港和 CN 或 US 关务订阅，核实两边关联后查 detail。单列实际到港、查验、放行、提货凭据。无放行记录时标待核实，不能承诺可提货。"
+  },
+  {
+    "id": "air-review",
+    "title": "空运履约核对",
+    "fields": "4PL 运单号、空运主单号 MAWB",
+    "systems": "4PL · 天眼",
+    "flow": "itms_review 传 mode=AIR、shipmentNo 和 MAWB 为 number。多条请用户选 subscriptionId 后重查。按航段列计划与实绩、件数差异、最末节点及催办建议。无航班或货站记录标未知，不能套用船期。"
+  },
+  {
+    "id": "air-track",
+    "title": "主运单分段追踪",
+    "fields": "空运主单号 MAWB",
+    "systems": "天眼",
+    "flow": "以 MAWB 精确查 AIR 再查 detail。按航段与批次分别列已发、已到、待核数量，只依据回包。仅给 HAWB 时请用户提供主分单关系。"
+  },
+  {
+    "id": "air-alert",
+    "title": "中转与到货异常",
+    "fields": "MAWB、承诺到货时间及其时区",
+    "systems": "天眼",
+    "flow": "核对 AIR detail，必要时查 milestones 的 SKY_AIR_ERROR 分组。按实际及预计时间测算风险，分批未齐不等同丢货。先给中文事实表，再写英文草稿，不发送。"
+  },
+  {
+    "id": "airline",
+    "title": "航司与主单前缀",
+    "fields": "三位航司前缀或航司名称",
+    "systems": "天眼",
+    "flow": "调用 itms_sky_reference 的 airlines，按 code 或 keyword 查询。保留前导零，多候选需用户选择。前缀不能证明航班已执行。"
+  },
+  {
+    "id": "air-import",
+    "title": "空运进口交付准备",
+    "fields": "主运单号、关务地区与对应编号",
+    "systems": "天眼",
+    "flow": "先查 AIR 到达，再独立查 CN 进口或 US 空运的列表和详情。区分到达、拆板、放行、货站可提、签收。只依据明确回包记录；无货站接口时列人工核验项。"
+  },
+  {
+    "id": "shipment",
+    "title": "4PL 运单进度",
+    "fields": "完整 4PL 运单号",
+    "systems": "4PL",
+    "flow": "按 shipmentNo 调 itms_fourpl。先核返回单号，再列原始节点及更新时间。没有计划时间则不能判断超期。"
+  },
+  {
+    "id": "tower",
+    "title": "海空异常交接班",
+    "fields": "业务范围、航线或承运人、关注的异常",
+    "systems": "天眼",
+    "flow": "分别查 SEA、AIR 的 overview，按返回分类筛选列表。逐个核验用户指定的重点单，必要时查字典。注明统计范围、分页与数据时间，不将订阅总量等同异常票数。"
+  },
+  {
+    "id": "customs",
+    "title": "中美关务追踪",
+    "fields": "中国或美国、进出口方向、报关号或主单号",
+    "systems": "天眼",
+    "flow": "中国用 CN 和 ieType，主管方向 I 或 E；美国用 US 和 mot O 或 A。先核列表中的完整编号，再查 detail。区分申报、查验与放行。"
+  },
+  {
+    "id": "subscribe",
+    "title": "新增海空追踪订阅",
+    "fields": "面板指定单号、类型与承运人",
+    "systems": "天眼",
+    "flow": "按面板目标精确查重；有记录或查询失败立即停止。用 shipping_companies 或 airlines 核实承运人，无法确认停止。仅用指定参数调用 itms_sky_manage，等待 DSH 单次确认。拒绝、超时或结果不明绝不重试，改用查询核实。"
+  }
+]
