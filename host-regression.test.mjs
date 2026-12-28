@@ -38,7 +38,7 @@ test('Generic connector plumbing with synthetic transport response',async()=>{
 })
 test('MCP protocol metadata and follow-up complete/reopen',async()=>{
  const {handle}=await import('./local.mjs')
- const {result}=await handle({method:'tools/list',id:1});assert.equal(result.tools.length,9);assert.equal(result.cacheScope,'private')
+ const {result}=await handle({method:'tools/list',id:1});assert.equal(result.tools.length,12);assert.ok(result.tools.some(t=>t.name==='tms_booking_scope'));assert.equal(result.cacheScope,'private')
  const call=async(name,arguments_)=> (await handle({method:'tools/call',params:{name,arguments:arguments_}})).result
  let item=(await call('tms_follow',{ref:'UNIT-TEST',who:'test',what:'test',when:'2027-01-01T12:00'})).structuredContent.rows[0]
  for(const done of [true,false])assert.equal((await call('tms_check',{id:item.id,done})).structuredContent.rows[0].done,+done)

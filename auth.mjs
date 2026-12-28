@@ -36,7 +36,7 @@ export function createAuth(base,store=macStore()){
  function update(a={}){
   load();let next={...keys}
   if(a.profile!==undefined)throw Error('不支持外部连接配置')
-  for(const k of slots){const v=a.keys?.[k];if(a.clear?.includes(k))delete next[k];else if(v){if(typeof v!=='string'||!/^[A-Za-z0-9._~+/-]{10,2048}={0,2}$/.test(v))throw Error('API Key 格式无效');next[k]=v}}
+  for(const k of slots){let v=a.keys?.[k];if(['JUSGO_KEY','JUSLINK_KEY'].includes(k)&&typeof v==='string')v=v.trim().replace(/^Bearer\s+/i,'');if(a.clear?.includes(k))delete next[k];else if(v){if(typeof v!=='string'||!/^[A-Za-z0-9._~+/-]{10,2048}={0,2}$/.test(v))throw Error('API Key 格式无效');next[k]=v}}
   const keep=a.remember===true&&store.available
   if(keep){for(const k of slots){if(next[k])store.write(k,next[k]);else store.remove(k)}}
   else if(store.available){for(const k of slots)store.remove(k)}

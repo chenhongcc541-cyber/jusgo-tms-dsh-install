@@ -1,3 +1,4 @@
+import {booking,operations,verifyScope} from './booking.mjs'
 import {verify} from './verify.mjs'
 import {unsupportedScene,unavailableAnswer} from './capabilities.mjs'
 import {queryConnector} from './connector.mjs'
@@ -7,6 +8,9 @@ const VERSION=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),
 const HTML=readFileSync(new URL('./ui.html',import.meta.url),'utf8')
 const str={type:"string",maxLength:100},page={type:"integer",minimum:0,maximum:9999},schema=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false})
 const specs={
+tms_orders:['JusGO 订舱单实时查询。number 订舱单号，留空查列表。',schema({number:str,page})],
+tms_booking:['订舱协同查询及本地预览。input 为 JSON 字符串，含 path/query/body。listReceipts 用 path.bookingOrderId，getBookingResult 用 query.bookingOrderId，progress 用 path.id。写操作只返回预览，绝不发信或提交。',schema({operation:{type:'string',enum:Object.keys(operations)},input:{type:'string',maxLength:16000},page},['operation'])],
+tms_booking_scope:['JusGO 订舱核对，可选历史订舱单号',schema({number:str})],
 tms_chat:['仅用户明确要求转交已配置的独立模型时使用，普通 DSH 对话直接调用物流工具',{type:'object',properties:{question:{type:'string',maxLength:1200},history:{type:'string',maxLength:2400}},required:['question'],additionalProperties:false}],
 tms_verify:['只读自动诊断：检查当前已授权业务接口，返回状态及数量，不返回单据明细、不修改业务或跟进记录',schema({})],
 tms_open:['打开国际海空 TMS V9 实时工作台',schema({})],
@@ -31,7 +35,21 @@ async function run(name,a,env,user){
  const t=s.properties[k];if(!Object.hasOwn(s.properties,k)||(t.type==='integer'?(!Number.isInteger(v)||v<0||v>9999):typeof v!==t.type)||v.length>t.maxLength||t.enum&&!t.enum.includes(v))fail('请核对 '+(fieldNames[k]||'查询条件'))
  if(typeof v==='string')a[k]=v.trim()
  }
- if(name==='tms_verify')return verify((n,b)=>run(n,b,env,user),{version:VERSION,signal:env.QA_SIGNAL})
+ if(name==='tms_orders'||name==='tms_booking')return booking(a,env)
+ if(name==='tms_booking_scope')return verifyScope(env,a.number)
+ if(name==='tms_verify'){
+  const result=await verify((n,b)=>run(n,b,env,user),{version:VERSION,signal:env.QA_SIGNAL})
+  const check={name:'订舱协同 · JusGO',status:'blocked',reason:'请配置 JusGO 授权'}
+  if(env.JUSGO_KEY||env.JUSLINK_KEY){
+   try{
+    const v=await verifyScope(env)
+    Object.assign(check,{count:v.total,status:v.consistent&&v.total>0?'pass':'blocked',
+      reason:v.consistent?(v.total?'列表与状态统计一致，历史单号需另行核对':'当前权限范围未查到记录'):'统计未返回或与列表不一致'})
+   }catch{Object.assign(check,{status:'fail',reason:'请核对JusGO 授权及网络'})}
+  }
+  result.checks.push(check)
+  return result
+ }
  if(name==='tms_chat'){const scene=unsupportedScene(a.question);if(scene)return unavailableAnswer(scene);return chat(a,env,tools,(n,b)=>run(n,b,env,user))}
  if(['tms_sky','tms_4pl'].includes(name)&&a.number&&unsupportedScene(a.number))fail('当前业务真实接口尚未接通，不能使用海运数据替代')
  if(name==='tms_open')return {message:'请在 DSH 侧栏打开国际海空 TMS V9 工作台。'}
