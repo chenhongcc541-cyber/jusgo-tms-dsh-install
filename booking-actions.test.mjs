@@ -128,3 +128,47 @@ test('SQLite blocks identical draft after lost response across host restarts, se
  assert.equal(s.writes.length,2)
  db.close()
 })
+
+function decisions(t){
+ const row={id:'1',orderNumber:'QA-1',forwarderId:'2',status:'BOOKING',portOfLoading:'CNSHA',portOfDischarge:'USLAX'}
+ const cost={feeItemName:'Ocean',currency:'USD',billingUnit:'BOX',unitPrice:150,billingQuantity:2}
+ const detail={...row,id:'3',bookingOrderId:'1',canBeConfirmed:true,isExpired:false,status:'PENDING',receiptType:'QUOTE',costDetails:[cost]}
+ const writes=[]
+ t.mock.method(globalThis,'fetch',async(url,o)=>{
+  if(o.method==='GET')return Response.json({success:true,data:url.endsWith('/1/3')?detail:url.endsWith('/4')?{...row,id:'4',orderNumber:'QA-4',status:'DRAFT'}:row})
+  writes.push([url.split('booking-orders/')[1],o.body])
+  if(url.endsWith('/cancel'))row.status='CANCELLED'
+  if(url.endsWith('/confirm/3'))row.confirmedReceiptId='3'
+  return Response.json({success:true,data:url.endsWith('/rebook')?4:null})
+ })
+ const api=bookingActions({getConfig:()=>({JUSGO_KEY:'fixture'}),allowed:()=>true})
+ return {row,detail,writes,review:(action,extra={})=>api.run('host_booking_review',{action,number:'QA-1',id:'1',receiptId:'3',...extra}),commit:({ticket,action},confirm=true)=>api.run('host_booking_commit',{ticket,action,confirm})}
+}
+test('review receipt locks price, identity and validity until confirmation and same-id readback',async t=>{
+ const s=decisions(t)
+ for(const [k,v] of Object.entries({forwarderId:'4',isExpired:true,bookingOrderId:'5',canBeConfirmed:false,portOfLoading:'OTHER',status:'PROCESSED'})){
+  const old=s.detail[k];s.detail[k]=v
+  await assert.rejects(s.review('accept'));s.detail[k]=old
+ }
+ const a=await s.review('accept')
+ s.detail.costDetails[0].unitPrice=153
+ await assert.rejects(s.commit(a))
+ const b=await s.review('accept')
+ await assert.rejects(s.commit(b,false))
+ assert.equal(s.writes.length,0)
+ assert.ok((await s.commit(b)).verified)
+ assert.deepEqual(s.writes,[['1/confirm/3',JSON.stringify(s.detail.costDetails)]])
+ await assert.rejects(s.commit(b))
+})
+test('cancel requires typed number and reason, rebook must use terminal source and different draft',async t=>{
+ const s=decisions(t)
+ await assert.rejects(s.review('rebook'))
+ await assert.rejects(s.review('cancel',{typedNumber:'QA-1'}))
+ await assert.rejects(s.review('cancel',{typedNumber:'QA-2',reason:'QA'}))
+ const c=await s.review('cancel',{typedNumber:'QA-1',reason:'QA'})
+ assert.equal(s.writes.length,0)
+ assert.ok((await s.commit(c)).verified)
+ const next=await s.commit(await s.review('rebook'))
+ assert.ok(next.verified&&next.id==='4'&&next.number==='QA-4')
+ assert.deepEqual(s.writes,[['1/cancel','{"reason":"QA"}'],['1/rebook',undefined]])
+})

@@ -24,6 +24,7 @@ function change(w,key,level,label,active,now){
 export function evaluate(w,s,now){
  w.issues??={}
  const eta=time(s.eta),plan=time(w.baseline),due=time(w.due)
+ if(!w.sent&&time(s.sent)<=now){w.sent=s.sent;w.sentSource='JusGO 货代记录与邮件线程'}
  const sent=time(w.sent),reply=time(s.reply)
  if(!Number.isFinite(plan)&&Number.isFinite(eta))w.baseline=s.eta
  change(w,'eta','P2','预计到港延误 ≥ 48 小时',Number.isFinite(plan+eta)?eta-plan>=48*H:null,now)
@@ -40,7 +41,7 @@ export function evaluate(w,s,now){
   }
  }
  change(w,'failure','P1','订舱失败或拒绝，需货主决策',s.failure===true?true:s.confirmed?false:null,now)
- change(w,'pending','P3','回执待核实或需要补料',s.pending===true?true:s.confirmed?false:null,now)
+ change(w,'pending','P3','回执待核实或需要补料',s.pending===true?true:s.confirmed||s.failure?false:null,now)
  w.snapshot=s;w.checked=now;w.next=now+4*H;w.error=''
  for(const n of [24,48])if(!w.reply&&sent+n*H>now)w.next=Math.min(w.next,sent+n*H)
  if(due+24*H>=now)w.next=Math.min(w.next,due+24*H+1000)
@@ -51,6 +52,39 @@ export function closeIssue(w,id,now){
  if(!issue||issue.state!=='review'||w.error||w.next<=now)fail('请刷新并核实恢复证据')
  issue.state='closed';issue.unread=false;issue.events.push({event:'货主确认关闭本地异常',at:now})
 }
+export function mailEvidence(row,record,w,now=Date.now()){
+ const matched=!!(record&&String(record.businessId)===w.id&&String(record.id)===String(row.mailAnalysisRecordId)&&row.emailToForwarder&&record.senderEmail?.toLowerCase()===row.emailToForwarder.toLowerCase())
+ const party=(row.forwarders||[]).filter(x=>x.forwarderId&&String(x.forwarderId)===String(row.forwarderId)&&x.email&&x.email.toLowerCase()===row.emailToForwarder?.toLowerCase())
+ const stamp=party.length===1?party[0].lastSendTime:null
+ const unique=new Map()
+ let conflict=!!record&&!matched||party.length>1
+ const thread=matched&&Array.isArray(record.mailThread)?record.mailThread:[]
+ for(const x of thread){
+  if(!safe(x.messageId)||typeof x.received!=='boolean'||!Number.isFinite(time(x.mailTime))||time(x.mailTime)>now)continue
+  const prior=unique.get(x.messageId)
+  if(prior&&(prior.received!==x.received||time(prior.mailTime)!==time(x.mailTime)||String(prior.mailId)!==String(x.mailId)))conflict=true
+  unique.set(x.messageId,x)
+ }
+ const messages=[...unique.values()].sort((a,b)=>time(a.mailTime)-time(b.mailTime))
+ const sentMessages=messages.filter(x=>!x.received&&Math.abs(time(x.mailTime)-time(stamp))<60000)
+ if(sentMessages.length>1||w.sent&&Number.isFinite(time(stamp))&&Math.abs(time(w.sent)-time(stamp))>=60000)conflict=true
+ const sent=!conflict&&sentMessages.length===1?stamp:undefined
+ const inbound=messages.filter(x=>x.received&&time(x.mailTime)>=time(w.sent||sent))
+ const missing=new Set()
+ if(matched){
+  for(const f of record.extractedData||[]){
+   const name=safe(f.fieldName)
+   if(name&&(!safe(f.fieldValue).trim()||f.confidenceLevel==='LOW'))missing.add(name)
+  }
+  for(const field of ['货物名称','货物重量','体积','箱型','箱量','出货时间','起运港','目的港','件数','毛重','唛头']){
+   if(safe(record.aiSummary).split(/[。；\n]/).some(x=>/(请补充|待补|缺少|缺失|请提供)/.test(x)&&x.includes(field)))missing.add(field)
+  }
+ }
+ return {matched,conflict,sent,inbound,mail:{sourceTime:stamp||null,subject:matched?safe(record.mailSubject):'',sender:matched?safe(record.senderEmail):'',
+  files:matched?(record.attachmentInfo||[]).map(f=>safe(f.fileName)).filter(Boolean).slice(0,30):[],
+  messages:messages.slice(-40).map(x=>({id:safe(x.messageId),at:x.mailTime,received:x.received})),missing:[...missing].slice(0,30)}}
+}
+
 export async function snapshot(w,env){
  const read=(operation,input)=>booking({operation,input:JSON.stringify(input)},env)
  const row=(await read('getBookingOrder_1',{path:{id:w.id}})).rows[0]
@@ -61,26 +95,25 @@ export async function snapshot(w,env){
   orderId(row.mailAnalysisRecordId)?read('detail',{path:{id:row.mailAnalysisRecordId}}).catch(()=>null):null
  ])
  const out=result?.rows?.[0]
- const linked=out&&row.confirmedReceiptId&&String(out.confirmedReceiptId)===String(row.confirmedReceiptId)
+ const linked=out&&row.confirmedReceiptId&&String(out.confirmedReceiptId)===String(row.confirmedReceiptId)&&['portOfLoading','portOfDischarge'].every(k=>!row[k]||out[k]===row[k])
  const same=receipts?.rows?.filter(r=>String(r.bookingOrderId)===w.id&&r.forwarderId!=null&&String(r.forwarderId)===String(row.forwarderId))||[]
  const record=mail?.rows?.[0]
- const matched=record&&String(record.businessId)===w.id&&row.emailToForwarder&&record.senderEmail?.toLowerCase()===row.emailToForwarder.toLowerCase()
- const thread=matched&&Array.isArray(record.mailThread)?record.mailThread:[]
- const inbound=thread.filter(x=>x.received===true&&x.messageId&&time(x.mailTime)>=time(w.sent))
- const replies=[...inbound.map(x=>x.mailTime),...same.map(x=>x.responseTime)].filter(x=>time(x)>=time(w.sent)).sort((a,b)=>time(a)-time(b))
+ const evidence=mailEvidence(row,record,w)
+ const {matched,inbound,sent}=evidence
+ const replies=[...inbound.map(x=>x.mailTime),...same.map(x=>x.responseTime)].filter(x=>time(x)>=time(w.sent||sent)&&time(x)<=Date.now()).sort((a,b)=>time(a)-time(b))
  const status=safe(row.status)
- const sorted=same.filter(x=>Number.isFinite(time(x.responseTime))&&x.status!=='EXPIRED').sort((a,b)=>time(b.responseTime)-time(a.responseTime))
+ const sorted=same.filter(x=>Number.isFinite(time(x.responseTime))&&x.status!=='EXPIRED'&&!x.isExpired&&time(x.responseTime)<=Date.now()).sort((a,b)=>time(b.responseTime)-time(a.responseTime))
  const latest=sorted[0]
  const kind=latest?.receiptType
  const ambiguous=!!latest&&sorted.some(x=>x.responseTime===latest.responseTime&&x.receiptType!==kind)
  const rejected=!ambiguous&&kind==='REJECT'&&latest.status==='PROCESSED'
- const confirmed=!!(linked&&out.soNumber&&!ambiguous&&!rejected&&!['QUOTE','ACCEPT','REJECT'].includes(kind))
+ const confirmed=!!(linked&&same.some(x=>String(x.id)===String(row.confirmedReceiptId)&&x.status==='PROCESSED'&&!x.isExpired)&&out.soNumber&&!ambiguous&&!rejected&&!['QUOTE','ACCEPT','REJECT'].includes(kind))
  const failure=rejected||['REJECTED','BOOKING_FAILED','FAILED'].includes(status)||['REJECTED','BOOKING_FAILED'].includes(row.subStatus)
  const timeline=Array.isArray(row.statusTimeline)?row.statusTimeline.map(x=>({status:safe(x.status),occurredTime:x.occurredTime})):null
- const conflict=ambiguous||!!record&&!matched||failure&&confirmed||rejected&&!!linked
+ const conflict=ambiguous||evidence.conflict||failure&&confirmed||rejected&&!!linked||!!out?.confirmedReceiptId&&!linked
  const outcome=conflict?'证据冲突，人工核实':failure?'失败或拒绝':confirmed?'已核实放舱号':kind==='ACCEPT'?'货代接受，待确认放舱':kind==='QUOTE'?'报价待核实':kind==='CONFIRM'?'确认回执，待核实放舱':'待核实'
- return {status,outcome,eta:linked&&out.eta||row.eta,etd:linked&&out.etd||row.etd,so:linked?safe(out.soNumber):'',vessel:linked?safe(out.vesselName):'',voyage:linked?safe(out.voyageNumber):'',
-  confirmed:confirmed&&!conflict,failure:failure&&!conflict,reply:conflict?undefined:replies[0],pending:!!conflict||!confirmed&&!failure&&!!(same.length||inbound.length||record&&!matched),
+ return {status,outcome,mail:evidence.mail,sent:conflict?undefined:sent,eta:linked&&out.eta||row.eta,etd:linked&&out.etd||row.etd,so:linked?safe(out.soNumber):'',vessel:linked?safe(out.vesselName):'',voyage:linked?safe(out.voyageNumber):'',
+  confirmed:confirmed&&!conflict,failure:failure&&!conflict,reply:conflict?undefined:replies[0],pending:!!conflict||evidence.mail.missing.length>0||!confirmed&&!failure&&!!(same.length||inbound.length||record&&!matched),
   inboxChecked:!conflict&&!!receipts&&receipts.total===same.length&&(!row.mailAnalysisRecordId||!!matched),
   timeline,timelineComplete:!!timeline?.length&&timeline.every(x=>Number.isFinite(time(x.occurredTime))),
   note:matched?safe(record.aiSummary):'',conflict:!!conflict,receiptCount:same.length,

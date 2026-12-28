@@ -60,6 +60,31 @@ async function prepare(env,a){
   const similar=d.rows.filter(r=>r.shipperName===body.shipperName&&r.portOfLoading===portOfLoading&&r.portOfDischarge===portOfDischarge)
   return {action:a.action,body,review:{...describe(body),similar:similar.map(r=>r.orderNumber).filter(Boolean),checked:d.rows.length,total:d.total}}
  }
+ if(['accept','cancel','rebook'].includes(a.action)){
+  const key=id(a.id),row=await detail(env,key)
+  if(String(row?.id)!==key||!row.orderNumber||row.orderNumber!==a.number||!row.status)fail('请核对当前订舱单号及状态')
+  const base={action:a.action,key,revision:fingerprint(row),review:describe(row)}
+  const terminal=/^(CANCELLED|CANCELED|REJECTED|BOOKING_FAILED|FAILED|CLOSED)$/.test(row.status)
+  if(a.action==='rebook'){
+   if(!terminal)fail('请先核对原单已终止，避免重复订舱')
+   return base
+  }
+  if(terminal||draft(row))fail('请核对订舱单当前状态')
+  if(a.action==='cancel'){
+   const reason=text(a.reason)
+   if(!reason||a.typedNumber!==row.orderNumber)fail('请完整输入原单号及取消原因')
+   return {...base,body:{reason},review:{...base.review,reason}}
+  }
+  if(row.confirmedReceiptId)fail('请核对已有确认记录，不能重复选择')
+  const rid=id(a.receiptId)
+  const r=(await booking({operation:'getReceiptDetail',input:JSON.stringify({path:{bookingOrderId:key,receiptId:rid}})},env)).rows[0]
+  if(String(r?.id)!==rid||String(r.bookingOrderId)!==key||!r.forwarderId||String(r.forwarderId)!==String(row.forwarderId)||r.canBeConfirmed!==true||r.isExpired!==false||r.status!=='PENDING'||!['ACCEPT','QUOTE','CONFIRM'].includes(r.receiptType))fail('请核对同单同货代的有效待确认回执')
+  if(r.expiryTime&&!(Date.parse(r.expiryTime)>Date.now()))fail('请核对回执有效期')
+  if(['portOfLoading','portOfDischarge'].some(k=>!row[k]||r[k]!==row[k]))fail('请核对回执航线')
+  const costs=r.costDetails
+  if(!Array.isArray(costs)||costs.some(c=>!c.feeItemName||!c.currency||!c.billingUnit||typeof c.unitPrice!=='number'||c.unitPrice<0||typeof c.billingQuantity!=='number'||!(c.billingQuantity>0)||c.isOptional===true&&typeof c.confirm!=='boolean'))fail('请先核对回执费用及可选项目')
+  return {...base,rid,receiptRevision:fingerprint(r),body:costs,review:{...base.review,receiptId:rid,forwarderId:r.forwarderId,carrierName:r.carrierName,etd:r.etd,expiryTime:r.expiryTime,costs}}
+ }
  if(a.action!=='submit')fail('请核对操作')
  const key=id(a.id),row=await detail(env,key)
  if(!draft(row)||String(row.id)!==key||!row.orderNumber||row.orderNumber!==a.number)fail('请重新查询，当前订舱单号或草稿状态已变化')
@@ -70,9 +95,9 @@ async function prepare(env,a){
 }
 async function post(env,operation){
  const create=operation.action==='create'
- const path=create?'create':operation.key+'/submit'
+ const path=create?'create':operation.key+'/'+(operation.action==='accept'?'confirm/'+operation.rid:operation.action)
  // Serialize the already validated int64 as a JSON number without JS rounding.
- const body=create?JSON.stringify(operation.body).replace(/"forwarderId":"(\d+)"/,'"forwarderId":$1'):undefined
+ const body=create?JSON.stringify(operation.body).replace(/"forwarderId":"(\d+)"/,'"forwarderId":$1'):operation.body?JSON.stringify(operation.body):undefined
  const r=await fetch('https://uat.jusda.cloud/api/ai-booking-collaboration/booking-orders/'+path,{
   method:'POST',headers:{Authorization:'Bearer '+tokenOf(env),clientId:'jus_go','Content-Type':'application/json','Accept-Language':'zh-CN',Accept:'application/json'},
   redirect:'error',body,signal:AbortSignal.timeout(25000)})
@@ -84,7 +109,7 @@ async function post(env,operation){
  if(o.success===false&&['403','FORBIDDEN','ACCESS_DENIED'].includes(String(o.errorCode)))return {error:'UAT 拒绝当前 JusGO 账户的订舱写入，请核对组织及操作权限。'}
  if(o.success===false)return {error:'UAT 未接受本次操作，请核对货主、货代及订舱字段。'}
  if(o.success!==true)throw Error()
- return {key:create?id(o.data):operation.key}
+ return {key:create||operation.action==='rebook'?id(o.data):operation.key}
 }
 // Local UAT panel only. An explicit host restriction always wins.
 // This is eligibility to request a write, never evidence of a JusGO grant.
@@ -135,8 +160,16 @@ export function bookingActions({getConfig,ledger,allowed=()=>panelPolicy(getConf
   attempts.set(lock,'attempted')
   const response=await post(env,op).catch(()=>null)
   if(response?.error){db?.prepare('DELETE FROM booking_write_guard WHERE signature=?').bind(lock).run();attempts.delete(lock);fail(response.error)}
-  const key=response?.key||op.key
+  const key=response?.key||(op.action==='rebook'?undefined:op.key)
   const row=key?await detail(env,key).catch(()=>null):null
+  if(['accept','cancel','rebook'].includes(op.action)){
+   if(owner!==identity(getConfig()))fail('请在原账户查单，不要重复操作')
+   const copy=op.action==='rebook'
+   const same=!!response&&String(row?.id)===key&&!!row.orderNumber&&(copy?key!==op.key&&row.orderNumber!==op.review.orderNumber:row.orderNumber===op.review.orderNumber)
+   const verified=same&&(copy?draft(row):op.action==='cancel'?['CANCELLED','CANCELED'].includes(row.status):String(row.confirmedReceiptId)===op.rid&&String(row.forwarderId)===String(op.review.forwarderId))
+   if(db&&verified)db.prepare("UPDATE booking_write_guard SET outcome='verified' WHERE signature=?").bind(lock).run()
+   return {action:op.action,verified,id:key,number:same?row.orderNumber:undefined,status:same?row.status:undefined,message:verified?({accept:'已查回确认回执，放舱结果另行核对',cancel:'已查回取消状态',rebook:'已查回新的订舱草稿，尚未提交'})[op.action]:'结果待核实，请查单及操作日志，勿重复操作'}
+  }
   const verified=!!response&&String(row?.id)===key&&!!row?.orderNumber&&(create?
    draft(row)&&['shipperName','portOfLoading','portOfDischarge'].every(k=>op.body[k]===row[k]):
    op.review.orderNumber===row.orderNumber&&!!row.status&&row.status!=='DRAFT'&&row.subStatus!=='DRAFT'&&!/FAIL|CANCEL|REJECT|CLOSED|EXCEPTION/.test(row.status))

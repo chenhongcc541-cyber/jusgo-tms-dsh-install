@@ -76,7 +76,7 @@ test('SQLite watch survives restart, isolates identities, catches up after four 
  db.close()
 })
 test('only a processed, unambiguous refusal is a rejection',async ctx=>{
- const w=watch(),receipt={bookingOrderId:1,forwarderId:22,responseTime:iso(4),receiptType:'REJECT',status:'PROCESSED'},receipts=[receipt]
+ const w=watch(),receipt={bookingOrderId:1,forwarderId:22,responseTime:"2021-01-01T00:00:00Z",receiptType:'REJECT',status:'PROCESSED'},receipts=[receipt]
  ctx.mock.method(globalThis,'fetch',async url=>Response.json({success:true,data:
   url.includes('receipt/')?receipts:url.includes('booking-result')?{}:{id:1,orderNumber:w.number,forwarderId:22}}))
  const read=()=>snapshot(w,{JUSGO_KEY:'fixture'})
@@ -86,4 +86,29 @@ test('only a processed, unambiguous refusal is a rejection',async ctx=>{
  assert.ok(conflict.conflict&&!conflict.failure&&!conflict.reply)
  receipts.shift()
  assert.match((await read()).outcome,/接受/)
+})
+
+test('grouped receipts, authenticated correspondence, duplicate suppression and missing cargo information',async ctx=>{
+ const w={id:'1',number:'QA'},sent='2021-01-01T00:00:00Z',reply='2021-01-02T01:00:00Z'
+ const email='qa@example.invalid'
+ const order={id:1,orderNumber:'QA',forwarderId:2,forwarders:[{forwarderId:2,email,lastSendTime:sent}],emailToForwarder:email,mailAnalysisRecordId:5}
+ const inbound={messageId:'B',mailTime:reply,received:true}
+ const mail={id:5,businessId:1,senderEmail:email,mailThread:[inbound,{messageId:'A',mailTime:sent,received:false},inbound],aiSummary:'请补充毛重',attachmentInfo:[{fileName:'QA.txt',filePath:'private'}],extractedData:[{fieldName:'箱型',confidenceLevel:'LOW'}]}
+ const receipt={id:6,bookingOrderId:1,forwarderId:2,status:'PROCESSED',receiptType:'CONFIRM',responseTime:reply}
+ const group={forwarderId:2,receipts:[receipt,receipt]}
+ const result={}
+ ctx.mock.method(globalThis,'fetch',async url=>Response.json({success:true,data:url.includes('receipt/')?[group]:url.includes('booking-result')?result:url.includes('mail-analysis')?mail:order}))
+ const read=()=>snapshot(w,{JUSGO_KEY:'fixture'})
+ const a=await read()
+ assert.equal(a.receiptCount,1);assert.equal(a.sent,sent);assert.equal(a.reply,reply)
+ assert.deepEqual(a.mail.missing,['箱型','毛重']);assert.deepEqual(a.mail.files,['QA.txt'])
+ assert.equal(a.mail.messages.length,2);assert.ok(a.pending&&!a.confirmed)
+ evaluate(w,a,t);assert.equal(w.sent,sent);assert.equal(w.issues.mail48,undefined)
+ order.confirmedReceiptId=result.confirmedReceiptId=6;result.soNumber='QA-SO'
+ assert.equal((await read()).confirmed,true)
+ mail.mailThread.push({...inbound,received:false})
+ const conflict=await read()
+ assert.ok(conflict.conflict&&!conflict.confirmed&&!conflict.reply)
+ group.forwarderId=3
+ assert.ok(!(await read()).inboxChecked)
 })

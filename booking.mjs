@@ -43,7 +43,7 @@ export const operations = {
   "email-configs/search": ["POST", "booking-digital-agent-service/api/v1/booking-email-configs/search", false, [["page", "query", false], ["size", "query", false]], true, "email-configs/search"]
 }
 const fail=m=>{throw new Error(m)},pick=(o,ks)=>Object.fromEntries(ks.split(' ').filter(k=>['number','string'].includes(typeof o?.[k])).map(k=>[k,o[k]]))
-export async function booking(a,env){
+export async function booking(a,env,defaults=false){
  const token=env.JUSGO_KEY||env.JUSLINK_KEY
  const op=a.operation||'searchBookingOrders'
  if(!Object.hasOwn(operations,op))fail('未知订舱操作')
@@ -76,6 +76,7 @@ export async function booking(a,env){
  let route=path,q=new URLSearchParams()
  for(const [key,loc,required] of params){
  let v=input[loc]?.[key]
+ if(defaults&&op==='searchBookingOrders'&&['size','page'].includes(key))continue
  if(key==='page')v=a.page??v??0
  if(key==='size')v=v??10
  if(['size','page'].includes(key)&&(!Number.isInteger(v)||v<(key==='size'?1:0)||v>(key==='size'?10:9999)))fail('请核对分页参数')
@@ -104,6 +105,24 @@ export async function booking(a,env){
  let d=obj.success===true?obj.data:obj
  if(['searchBookingOrders','pageSearch_2'].includes(op)&&(!Array.isArray(d?.content)||!Number.isSafeInteger(d.totalElements)||d.totalElements<d.content.length))fail('UAT 列表结构无效，无法核对总数')
  const items=Array.isArray(d?.content)?d.content:Array.isArray(d)?d:d==null?[]:[d]
+ if(op==='listReceipts'){
+  const order=String(input.path.bookingOrderId)
+  if(!Array.isArray(d)&&!Array.isArray(d?.content))fail('回执列表结构异常')
+  const flat=items.flatMap(group=>{
+   if(!Array.isArray(group.receipts))return [group]
+   if(!group.forwarderId||group.receipts.some(r=>String(r.forwarderId)!==String(group.forwarderId)))fail('回执与货代分组冲突')
+   return group.receipts
+  })
+  if(flat.some(r=>String(r.bookingOrderId)!==order||!r.forwarderId||!r.receiptType))fail('回执归属待核实')
+  const unique=new Map()
+  for(const r of flat){
+   const key=r.id?String(r.id):JSON.stringify(r)
+   if(unique.has(key)&&JSON.stringify(unique.get(key))!==JSON.stringify(r))fail('同一回执内容冲突')
+   unique.set(key,r)
+  }
+  const rows=[...unique.values()].sort((a,b)=>Date.parse(b.responseTime)-Date.parse(a.responseTime))
+  return {source:'JusGO UAT',title,page:0,total:rows.length,pages:1,rows,queriedAt:new Date().toISOString()}
+ }
  let rows=items.slice(0,10)
  if(op==='pageSearch_2')rows=rows.map(x=>pick(x,'id requirementNo bookingOrderNo sourceCompanyName shipperName portOfLoading portOfDischarge polName podName processingStatus acceptStatus quoteStatus etd eta cargoType'))
  if(op==='searchBookingOrders')rows=rows.map(x=>pick(x,'id orderNumber status subStatus shipperName forwarderName portOfLoading portOfDischarge polName podName etd eta shipmentId vesselName voyageNumber quantity cargoType carrierName lastUpdateTime'))
@@ -132,9 +151,16 @@ export async function verifyScope(env,number=''){
    booking({operation:'countBookingOrdersByStatus'},env).catch(()=>null),
    number?booking({number},env):null
  ])
+ // Legacy CLI omits both paging keys when no page was specified.
+ const diagnostic={credential:env.JUSGO_KEY?'JusGO':'默认授权',client:'jus_go',page:0,size:10}
+ if(list.total===0){
+  const legacy=await booking({},env,true).catch(()=>null)
+  diagnostic.serviceTotal=legacy?.total??null
+  diagnostic.note=!legacy?'默认分页查询失败，无法判定差异':legacy.total?'服务默认分页与显式分页不一致，请核对分页参数和返回结构':'默认分页和显式分页均为空，请核对原授权对应的组织与数据范围'
+ }
  const statusTotal=count?.rows[0]?.totalCount
  const historyMatch=match?match.rows.some(r=>r.orderNumber===number):null
  const consistent=Number.isSafeInteger(statusTotal)&&list.total===statusTotal
- return {list,match,total:list.total,statusTotal:Number.isSafeInteger(statusTotal)?statusTotal:null,
+ return {list,match,diagnostic,total:list.total,statusTotal:Number.isSafeInteger(statusTotal)?statusTotal:null,
    historyMatch,consistent,verified:consistent&&list.total>0&&historyMatch===true}
 }

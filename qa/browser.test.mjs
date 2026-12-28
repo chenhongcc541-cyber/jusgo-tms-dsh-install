@@ -356,3 +356,25 @@ test('V9 booking workspace: import, multi-box, collapse, distinct dates and canc
   }
  }finally{await browser.close()}
 })
+
+test('booking ambiguity and destructive actions require user choices; leaving review has no write',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1280,600)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  await page.locator('#q').fill('可以创建订舱吗')
+  await button('发送').click()
+  await page.getByLabel('起运港').fill('波特兰')
+  await button('查询前后 7 天船期').click()
+  await page.locator('dialog [data-port="USPDX"]').click({timeout:5000})
+  assert.equal(await page.getByLabel('起运港').inputValue(),'USPDX')
+  await page.evaluate(()=>{bk.tab='orders';bk.row={id:'42',orderNumber:'QA-42',status:'BOOKING'};draw()})
+  await button('申请取消订舱').click()
+  await page.getByLabel('请重新输入完整单号').fill('QA-42')
+  await page.getByLabel('取消原因').fill('QA')
+  await button('核对取消信息').click()
+  await button('放弃操作').click({timeout:5000})
+  assert.equal(await page.evaluate(()=>window.qaRecords.filter(x=>x.name==='host_booking_commit').length),0)
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

@@ -180,3 +180,15 @@ test('quote ranking requires complete like-for-like evidence',()=>{
   assert.equal(exec("sort19(offers,'cost')[0].transitTime"),1)
  }
 })
+test('empty list probes legacy service defaults without switching identities or replacing counts',async t=>{
+ const calls=[]
+ t.mock.method(globalThis,'fetch',async (url,o)=>{
+  calls.push([url,o.headers.Authorization])
+  return ok(url.includes('status-count')?{totalCount:0}:url.includes('?')?{content:[],totalElements:0,totalPages:0}:page())
+ })
+ const r=await verifyScope(keys)
+ assert.equal(r.total,0);assert.equal(r.diagnostic.serviceTotal,3)
+ assert.equal(r.verified,false);assert.equal(calls.length,3)
+ assert.ok(calls.every(x=>x[1]==='Bearer '+keys.JUSGO_KEY))
+ assert.equal(calls.at(-1)[0].endsWith('/booking-orders/search'),true)
+})
