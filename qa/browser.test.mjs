@@ -308,3 +308,18 @@ test('booking conversation, no unsolicited tracking, two distinct approvals at d
   }
  }finally{await browser.close()}
 })
+test('read-only booking across turns on narrow DSH panel',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,390,740)
+  await page.evaluate(()=>authState.bookingWrite=false)
+  await page.locator('#q').fill('我要订舱，上海到洛杉矶')
+  await page.locator('#q').press('Enter')
+  await page.getByText('当前只读',{exact:true}).waitFor({timeout:5000})
+  await page.getByLabel('补充订舱信息').fill('货主：示例公司，货物：家具，2027-02-10 出货，2×40HQ')
+  await page.getByRole('button',{name:'填入需求'}).click()
+  assert.match(await page.locator('#missing17').innerText(),/六项信息已填写/)
+  assert.doesNotMatch(await page.locator('body').innerText(),/核对并创建草稿/)
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

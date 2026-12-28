@@ -141,3 +141,12 @@ test('a generic message stays on home even if model attaches an unrelated single
  assert.equal(exec('nav'),0);assert.equal(exec('active'),null)
  assert.match(app.innerHTML,/已收到问题/);assert.doesNotMatch(app.innerHTML,/QA-IMPLICIT|履约证据链/)
 })
+test('read only booking shows capability before fields and fills a request in two turns',async()=>{
+ const {exec,app}=ui(async()=>{throw Error('unexpected call')})
+ exec("authState={configured:{JUSGO_KEY:true},bookingWrite:false};quick='帮我订舱，上海到洛杉矶';ask()")
+ assert.ok(app.innerHTML.indexOf('当前只读')<app.innerHTML.indexOf('海运出口需求'))
+ assert.doesNotMatch(app.innerHTML,/核对并创建草稿|确认提交并允许/)
+ exec("bk.note='货主：示例公司，货物：家具，2027-02-10 出货，2×40HQ';supplement()")
+ assert.deepEqual(JSON.parse(exec('JSON.stringify(bk.request)')),{company:'示例公司',pol:'CNSHA',pod:'USLAX',cargo:'家具',date:'2027-02-10',boxes:'2×40HQ'})
+ assert.match(app.innerHTML,/六项信息已填写/)
+})
