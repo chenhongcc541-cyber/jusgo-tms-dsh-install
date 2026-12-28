@@ -81,3 +81,28 @@ test('draft ignores injected submit and recipients; model interface stays previe
  const p=await booking({operation:'createBookingOrder_1',input:JSON.stringify({body:{submit:true}})},{JUSGO_KEY:s.account})
  assert.equal(p.sent,false);assert.equal(s.writes.length,0)
 })
+
+test('interactive UAT panel reuses the same JusGO credential without requiring a second opt-in; explicit deny wins',async t=>{
+ const {panelPolicy}=await import('./booking-actions.mjs')
+ const old=process.env.JUSGO_BOOKING_ALLOW_WRITE
+ delete process.env.JUSGO_BOOKING_ALLOW_WRITE
+ t.after(()=>{if(old===undefined)delete process.env.JUSGO_BOOKING_ALLOW_WRITE;else process.env.JUSGO_BOOKING_ALLOW_WRITE=old})
+ assert.equal(panelPolicy({FOURPL_KEY:'unrelated'}),'connect')
+ assert.equal(panelPolicy({JUSLINK_KEY:'fixture'}),'confirm')
+ const s=rig(t)
+ const api=bookingActions({getConfig:()=>({JUSGO_KEY:s.account,JUSLINK_KEY:'wrong-default'})})
+ const check=()=>api.run('host_booking_review',create)
+ const commit=r=>api.run('host_booking_commit',{action:'create',ticket:r.ticket,confirm:true})
+ const first=await check()
+ assert.equal(first.enabled,true);assert.equal(s.writes.length,0)
+ process.env.JUSGO_BOOKING_ALLOW_WRITE='0'
+ await assert.rejects(commit(first));assert.equal((await check()).enabled,false);assert.equal(s.writes.length,0)
+ delete process.env.JUSGO_BOOKING_ALLOW_WRITE
+ assert.equal((await commit(await check())).verified,true)
+ assert.equal(s.writes.length,1)
+})
+test('JusGO server denial is distinct from local read-only and cannot return a successful receipt',async t=>{
+ const s=rig(t),normal=globalThis.fetch
+ t.mock.method(globalThis,'fetch',async(url,o)=>url.endsWith('/create')?new Response(null,{status:403}):normal(url,o))
+ await assert.rejects(s.commit(await s.review(create)),/UAT 拒绝当前 JusGO/)
+})

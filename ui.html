@@ -720,7 +720,7 @@ function writePanel(){
  return '<section class="box"><div class="bar"><h3>委托货代</h3><small>在此提交邮件委托需先选货代。略过此项只建草稿。</small></div>'+
  (f?'<div class="bar"><p>'+val(f.companyName)+' · '+val(f.email)+'</p>'+btn('重新选择','invalidateReview();bk.agent=null;draw()')+'</div>':
  '<form class="inputs" onsubmit="event.preventDefault();findAgent()"><label>货代名称或邮箱<input maxlength="100" value="'+esc(bk.keyword||'')+'" oninput="bk.keyword=this.value" placeholder="输入关键词查找邮件货代"></label><button class="btn">查找货代</button></form>'+
- (bk.agents?.length===0?'<p>未查到具备邮件地址的协同货代，请更换关键词。</p>':(bk.agents||[]).map((x,i)=>'<div class="entry"><div><b>'+val(x.companyName)+'</b><br><small>'+val(x.email)+'</small></div>'+btn('选用','pickAgent('+i+')')+'</div>').join('')))+
+ (bk.agents?.length===0?'<p>当前授权和查询条件下没有可用的邮件协同货代。可先建草稿，暂不能提交邮件委托。</p>':(bk.agents||[]).map((x,i)=>'<div class="entry"><div><b>'+val(x.companyName)+'</b><br><small>'+val(x.email)+'</small></div>'+btn('选用','pickAgent('+i+')')+'</div>').join('')))+
  '<div class="booking-actions">'+(hasJusgo()?btn(authState.bookingWrite===false?'预览订舱信息':'核对并创建草稿',"reviewBooking('create')",'primary'):'')+'<small>海运整箱 · 箱型箱量示例 2×40HQ，1×20GP。创建草稿不会直接提交。</small></div></section>'+reviewCard()
 }
 async function panelBooking(which,args){
@@ -749,8 +749,8 @@ function reviewCard(){
  return '<section id="booking-review" class="box review-card"><h3>'+(!v.enabled?'订舱预览':create?'确认创建订舱草稿':'确认提交订舱单')+' · JusGO UAT</h3>'+
  bookFacts(r)+'<p>货代主邮箱　'+val(r.emailToForwarder)+'　·　无抄送，无附件</p>'+
  (create?'<p>已核对同航线 '+val(r.checked)+' / '+val(r.total)+' 票。'+(r.similar?.length?'同货主候选单号 '+r.similar.map(val).join('、')+'，请确认本票未重复。':'请确认尚未从订舱需求转单。')+'</p>':'<p class="orange">提交将改变草稿状态，可能触发 JusGO 向上述货代发送正式委托。请确认收件人和委托内容，无需另发邮件。</p>')+
- '<p>请核对当前 JusGO 账户的租户与组织。无新增费用项，运价待确认。</p>'+
- (!v.enabled?'<p class="orange">当前 DSH 仅允许预览，尚未写入。需由管理员在 DSH 启动环境设置 JUSGO_BOOKING_ALLOW_WRITE=1 并重启，沿用原 JusGO 授权。</p>':'')+
+ '<p>请核对当前 JusGO 账户的租户与组织。写入权限以 JusGO 实际回执为准。无新增费用项，运价待确认。</p>'+
+ (!v.enabled?'<p class="orange">当前 DSH 已限制写入。本次仅预览，未创建或提交。</p>':'')+
  '<div class="booking-actions">'+btn('取消','invalidateReview();draw()','btn')+(v.enabled&&v.ticket?btn(create?'确认创建草稿':'确认提交并允许通知货代','commitBooking()','primary'):'')+'</div></section>'
 }
 async function commitBooking(){
@@ -815,7 +815,7 @@ function assistBooking(){
 }
 function access17(){
  if(!hasJusgo())return '<div class="access17">暂未连接 JusGO，可先填写需求。'+btn('连接 JusGO','askBookingAuth()')+'</div>'
- if(authState.bookingWrite===false)return '<div class="access17"><b>当前只读</b>　可以查船期、选货代和预览，无法创建或提交订舱单。<details><summary>查看写入条件</summary>DSH 管理员需在启动环境中设置 JUSGO_BOOKING_ALLOW_WRITE=1 并重启，当前 JusGO 账户也需有写入权限。无需重新输入 Key。重启前请保留未保存的需求。</details></div>'
+ if(authState.bookingWrite===false)return '<div class="access17"><b>当前只读</b>　可以查船期、选货代和预览，无法创建或提交订舱单。<details><summary>查看写入条件</summary>当前 DSH 已明确限制订舱写入。仅管理员可更改此限制。</details></div>'
  return ''
 }
 

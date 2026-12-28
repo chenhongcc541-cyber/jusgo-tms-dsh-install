@@ -5,7 +5,7 @@ import {parseEnv} from 'node:util'
 import {createRequire} from 'node:module'
 import {createHash} from 'node:crypto'
 import {rpc} from './core.mjs'
-import {bookingActions} from './booking-actions.mjs'
+import {bookingActions,panelPolicy} from './booking-actions.mjs'
 import {createAuth,runtimeStore} from './auth.mjs'
 const qaMode=process.env.TMS_QA_PROFILE==='1'
 if(qaMode&&!process.env.TMS_HOME)throw Error('QA 环境必须指定独立 TMS_HOME')
@@ -18,7 +18,7 @@ export const bookingAction=actions.run
 export const authAction=(name,a)=>{
  if(name!=='host_auth_status')actions.reset()
  const state=name==='host_auth_status'?auth.status():name==='host_auth_update'?auth.update(a):name==='host_auth_disconnect'?auth.disconnect():null
- return state&&{...state,bookingWrite:process.env.JUSGO_BOOKING_ALLOW_WRITE==='1'}
+ return state&&{...state,bookingWrite:panelPolicy(auth.config())==='confirm'}
 }
 const config={}
 let db

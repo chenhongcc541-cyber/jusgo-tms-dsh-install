@@ -2,7 +2,7 @@
 Pre-release candidate. DSH >=0.3.0-rc.4 <0.4.0, Node >=22.19. No installation dependencies.
 The install package contains only the application, read adapters and a gated UAT booking adapter, model integration, local task management and synthetic tests. The installer includes approved fixed read-only UAT routing and field mappings, but no credentials, sample shipments or local databases.
 After installing from an approved public Git repository, restart DSH and open the TMS panel. It defaults to the current configured DSH model. Users can select another configured model. Only send logistics data to models approved for this purpose.
-Connect via the top-right authorization dialog. Enter a default API Key, or expand advanced settings for independently issued source keys. The connector configuration is built in; no import, separate file, or local environment file is needed. Blank input preserves saved credentials, source-specific credentials override the default, and disconnect removes this plugin's stored credentials. Mac persistence uses a dedicated system Keychain service. Other platforms are session-only until native secure storage is validated. The plugin never reads the old business uat.env or another plugin's credentials. The fixed routing metadata is never accepted from the authorization UI. Follow-up tasks remain local. UAT booking actions require a host grant and a separate user confirmation for each action.
+Connect via the top-right authorization dialog. Enter a default API Key, or expand advanced settings for independently issued source keys. The connector configuration is built in; no import, separate file, or local environment file is needed. Blank input preserves saved credentials, source-specific credentials override the default, and disconnect removes this plugin's stored credentials. Mac persistence uses a dedicated system Keychain service. Other platforms are session-only until native secure storage is validated. The plugin never reads the old business uat.env or another plugin's credentials. The fixed routing metadata is never accepted from the authorization UI. Follow-up tasks remain local. UAT booking actions require an eligible host and a separate user confirmation for each action.
 Optional independent model configuration: ~/.jusgo-tms/ai.env with AI_URL (HTTPS chat/completions), AI_MODEL and AI_KEY.
 Run npm test for synthetic regression. DSH real-host installation, real model calls and authorized business data have to be verified separately before release. Ocean workflow coverage only; air workflow not completed.
 
@@ -52,3 +52,6 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 2. 输入六项需求。可比选船期。需要提交给货代时先选择一名邮件协同货代，核对主邮箱。未选择货代可以仅创建草稿。提交前需有可核验的邮件货代，暂不支持抄送或含附件的提交。
 3. 核对同航线最近十条候选及当前账户组织，明确确认后创建草稿。货好日期按北京时间零点传递，开航时间采用所选船期。根据返回 ID 查详情，核对状态和单号。每次确认有效五分钟、仅可用一次。
 4. 另行核对提交信息。确认提交可能触发邮件。发送、接单、放舱均以独立回执为准。模型和通用工具不具备提交权限。本机进程阻止相同请求重复提交，进程重启后不保留此锁。超时或结果不明时先核对单据与操作日志，禁止盲目重试。
+
+## 1.1.0-test.18 · 本地候选
+DSH 交互面板复用船期的 JusGO 授权。未配置本地开关时允许逐票核对并确认 UAT 请求，JusGO 服务端决定实际权限。已显式设置 JUSGO_BOOKING_ALLOW_WRITE 且值不为 1 时保持只读。通用工具和对话模型仍然只允许预览。

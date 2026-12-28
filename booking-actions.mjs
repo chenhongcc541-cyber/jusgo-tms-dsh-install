@@ -76,14 +76,23 @@ async function post(env,operation){
  const r=await fetch('https://uat.jusda.cloud/api/ai-booking-collaboration/booking-orders/'+path,{
   method:'POST',headers:{Authorization:'Bearer '+tokenOf(env),clientId:'jus_go','Content-Type':'application/json','Accept-Language':'zh-CN',Accept:'application/json'},
   redirect:'error',body,signal:AbortSignal.timeout(25000)})
- if([400,401,403,404,405,422].includes(r.status))return {error:'UAT 未接受请求，HTTP '+r.status+'。请检查授权、接口版本和业务字段。'}
+ if(r.status===401)return {error:'UAT 未接受当前 JusGO 授权，请重新连接。'}
+ if(r.status===403)return {error:'UAT 拒绝当前 JusGO 账户的订舱写入，请核对组织及操作权限。'}
+ if([400,404,405,422].includes(r.status))return {error:'UAT 未接受请求，HTTP '+r.status+'。请检查授权、接口版本和业务字段。'}
  if(!r.ok)throw Error()
  const o=JSON.parse((await r.text()).replace(/("data"\s*:\s*)(\d{16,})(?=\s*[,}])/,'$1"$2"'))
+ if(o.success===false&&['403','FORBIDDEN','ACCESS_DENIED'].includes(String(o.errorCode)))return {error:'UAT 拒绝当前 JusGO 账户的订舱写入，请核对组织及操作权限。'}
  if(o.success===false)return {error:'UAT 未接受本次操作，请核对货主、货代及订舱字段。'}
  if(o.success!==true)throw Error()
  return {key:create?id(o.data):operation.key}
 }
-export function bookingActions({getConfig,allowed=()=>process.env.JUSGO_BOOKING_ALLOW_WRITE==='1',now=Date.now}){
+// Local UAT panel only. An explicit host restriction always wins.
+// This is eligibility to request a write, never evidence of a JusGO grant.
+export function panelPolicy(config,flag=process.env.JUSGO_BOOKING_ALLOW_WRITE){
+ if(flag!==undefined&&flag!=='1')return 'blocked'
+ return tokenOf(config)?'confirm':'connect'
+}
+export function bookingActions({getConfig,allowed=()=>panelPolicy(getConfig())==='confirm',now=Date.now}){
  const pending=new Map(),attempts=new Map()
  function identity(env){return fingerprint(tokenOf(env)||'')}
  function reset(){pending.clear()}
