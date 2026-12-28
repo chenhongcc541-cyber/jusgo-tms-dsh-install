@@ -495,7 +495,7 @@ function center(){return `<section class="block6"><div class="bar"><h2>跟进中
 function draw(){
  let priorTalk=document.querySelector('.talk'),priorWork=document.querySelector('.v9work'),talkScroll=priorTalk?.scrollTop||0,workScroll=priorWork?.scrollTop||0,nearBottom=!priorTalk||priorTalk.scrollHeight-priorTalk.clientHeight-talkScroll<70;
  let focused=document.activeElement,idx=[...document.querySelectorAll('input,textarea')].indexOf(focused),pos=focused?.selectionStart
- $('#app').innerHTML=`<div class="shell ${!bookingMode&&(nav===1||nav===2)?'task-shell':''}"><header class="top6"><button class="wordmark" onclick="move(0)">${logo}<b>国际海空 <em>TMS</em></b></button><nav>${stages6.map((t,j)=>btn(t,'move('+j+')',nav===j?'chosen':'')).join('')}</nav><div class="tools"><span class="demo">UAT</span>${I('recent','历史任务','clock')+I('favorites','收藏','star')+I('theme','明暗','moon')+authButton()}</div></header>${bookingMode?bookingWorkspace():!nav?'<main class="desk">'+dashboard()+'</main>':nav===3?'<main class="desk">'+centerV9()+'</main>':taskWorkspace()}</div>`
+ $('#app').innerHTML=`<div class="shell ${!bookingMode&&(nav===1||nav===2)?'task-shell':''}"><header class="top6"><button class="wordmark" onclick="move(0)">${logo}<b>国际海空 <em>TMS</em></b></button><nav>${stages6.map((t,j)=>btn(t,'move('+j+')',nav===j?'chosen':'')).join('')}</nav><div class="tools"><span class="demo">UAT</span>${I('recent','历史任务','clock')+I('favorites','收藏','star')+I('theme','明暗','moon')+authButton()}</div></header>${(nav!==0||bookingMode)&&nav!==3&&watches.some(w=>Object.values(w.issues).some(x=>x.unread&&x.state!=='closed'&&x.level!=='P3'))?'<div role="alert" class="access17">订舱有新的重要异常　'+btn('查看并处理','move(3)')+'</div>':''}${bookingMode?bookingWorkspace():!nav?'<main class="desk">'+dashboard()+'</main>':nav===3?'<main class="desk">'+centerV9()+'</main>':taskWorkspace()}</div>`
  const homeReplies=$('.home-replies');if(homeReplies)homeReplies.scrollTop=homeReplies.scrollHeight;let n=document.querySelectorAll('input,textarea')[idx];if(n&&focused.type===n.type){n.focus({preventScroll:true});if(pos!=null&&typeof n.setSelectionRange==='function')try{n.setSelectionRange(pos,pos)}catch{}}
  const talk=document.querySelector('.talk'),work=document.querySelector('.v9work');if(talk)talk.scrollTop=nearBottom?talk.scrollHeight:talkScroll;if(work)work.scrollTop=resetWork?0:workScroll;resetWork=false;
 }
@@ -660,6 +660,12 @@ function bookList(){
 function bookPage(dir){bk.filter=bk.query;bk.kind=bk.queryKind;return readBooking(bk.result.page+dir)}
 const requestLabels={company:'货主公司',pol:'起运港',pod:'目的港',date:'预计出货日期',cargo:'货物信息',boxes:'箱型箱量'}
 function changeRequest(k,v){
+ if(['company','cargo','boxes'].includes(k)&&v!==bk.request[k]&&bk.sailings?.some(x=>x.quote)){
+  for(const x of bk.sailings)delete x.quote
+  bk.mode='balance';bk.sailings=sort19(bk.sailings);bk.selected=null;bk.mail=''
+  const area=$('#book-sailings');if(area)area.textContent='货物、箱量或货主已变更，请重新查询船期及报价。'
+  bk.sailings=null
+ }
  bk.request[k]=v;const hint=$('#missing17');if(hint)hint.textContent=bookingHint();bk.mail='';invalidateReview()
  if(['pol','pod','date','etd'].includes(k)){bookingSeq++;bk.wait=false;bk.selected=null;bk.sailings=null}
  document.querySelector('#book-preview')?.replaceChildren()
@@ -669,21 +675,21 @@ function matchSailing(){if(authState.configured&&Object.keys(authState.configure
  const {pol,pod,date}=bk.request
  const center=Date.parse(bk.request.etd||date)
  if(!Number.isFinite(center)||!pol||!pod){bk.error='请填写港口和出货日期';draw();return}
- bk.selected=null;bk.sailings=null;bk.mail=''
+ bk.selected=null;bk.sailings=null;bk.mode='balance';bk.mail=''
  return bookRun(async seq=>{
   const candidates=new Map()
   const args={pol:pol.trim().toUpperCase(),pod:pod.trim().toUpperCase(),etd:new Date(center-7*86400000).toISOString().slice(0,10),mode:'all'}
-  let pages=1,page=0
+  let pages=1,page=0,repeated=false
   do{
    const d=await call('schedule',{...args,page})
    if(bookingSeq!==seq)return {}
    pages=d.pages??Math.ceil(d.total/10)
    for(const r of d.rows){
     const offset=Math.abs(Date.parse(dayText(r.etd))-center)/86400000
-    if(offset<=7&&r.polCode===args.pol&&r.podCode===args.pod)candidates.set(sailingKey(r),{...r,offset})
+    if(offset<=7&&r.polCode===args.pol&&r.podCode===args.pod){if(candidates.has(sailingKey(r)))repeated=true;candidates.set(sailingKey(r),{...r,offset})}
    }
   }while(++page<pages&&page<50)
-  return {sailings:sort19([...candidates.values()],bk.mode),partial:!Number.isFinite(pages)||pages>page}
+  return {sailings:sort19([...candidates.values()],bk.mode),partial:repeated||!Number.isFinite(pages)||pages>page}
  })
 }
 function previewBooking(){
@@ -828,8 +834,8 @@ function bookDraft(){
  return access17()+'<div class="layout17 '+(assistHidden?'closed':'')+'">'+(assistHidden?'':assistBooking())+'<div class="flow17"><section class="box"><div class="bar"><h3>海运出口需求</h3>'+btn('清空重填','newBooking()')+'</div>'+
  (bk.source?'<p>条件来自 '+val(bk.source)+'，未关联跨系统运单。</p>':'')+
  '<form class="inputs" onsubmit="event.preventDefault();matchSailing()">'+Object.entries(requestLabels).map(([k,t])=>'<label>'+t+'<input type="'+(k==='date'?'date':'text')+'" maxlength="160" placeholder="'+(k==='boxes'?'2×40HQ':k==='pol'?'上海 / CNSHA':k==='pod'?'洛杉矶 / USLAX':'')+'" onblur="normalizePort(this)" value="'+esc(r[k])+'" oninput="changeRequest(\''+k+'\',this.value)"></label>').join('')+'<label>目标 ETD<input type="date" value="'+esc(r.etd||'')+'" oninput="changeRequest(\'etd\',this.value)"></label>'+btn('配置多箱型','boxEditor()','btn')+'<button class="btn">查询前后 7 天船期</button></form><small>未填目标 ETD 时，以出货日为搜索中心。港口支持常用中英文名称或五字码。</small><details><summary>从文件填入需求</summary><p>单票 TXT、CSV 或 JSON，最多 64 KB。CSV 可用表头 company,pol,pod,date,cargo,boxes,etd。仅本机读取。</p><input type="file" accept=".txt,.csv,.json" onchange="import19(this.files[0]);this.value=\'\'"></details></section>'+
- '<div id="book-sailings">'+(bk.sailings?'<section class="box"><h3>船期比选 · '+bk.sailings.length+' 个方案</h3><small>JusGO · 目标 ETD '+val(bk.request.etd||bk.request.date)+' 前后 7 天。'+(bk.partial?'仅覆盖已读取页面。':'')+'</small>'+
- sailOptions19()+bk.sailings.map((x,i)=>'<div class="entry"><div><b>'+(i===0?'优先核对 · ':'')+val(x.vessel)+'　'+val(x.voyage)+'</b><br><small>'+val(x.scac)+' · '+val(dayText(x.etd))+' → '+val(dayText(x.eta))+' · 航程 '+val(x.transitTime)+' 天 · 截港 '+val(x.cyCutoff)+' · '+({'0':'直达','1':'中转'}[x.isTransit]||'待确认')+'</small></div>'+btn(s===x?'已选':'选择','invalidateReview();bk.selected=bk.sailings['+i+'];bk.mail=\'\';bk.error=\'\';draw()',s===x?'primary':'btn')+'</div>').join('')+'</section>':'')+
+ '<div id="book-sailings">'+(bk.sailings?'<section class="box"><h3>船期比选 · '+bk.sailings.length+' 个方案</h3><small>JusGO · 目标 ETD '+val(bk.request.etd||bk.request.date)+' 前后 7 天。'+(bk.partial?'分页重复或不完整，仅展示已核对候选。':'')+'</small>'+
+ sailOptions19()+bk.sailings.map((x,i)=>'<div class="entry"><div><b>'+(i===0?'优先核对 · ':'')+val(x.vessel)+'　'+val(x.voyage)+'</b><br><small>'+val(x.scac)+' · '+val(dayText(x.etd))+' → '+val(dayText(x.eta))+' · 航程 '+val(x.transitTime)+' 天 · 截港 '+val(x.cyCutoff)+' · '+({'0':'直达','1':'中转'}[x.isTransit]||'待确认')+'</small>'+cost19(x)+'</div>'+btn(x.quote?'修改报价':'录入报价','quote19('+i+')')+btn(s===x?'已选':'选择','invalidateReview();bk.selected=bk.sailings['+i+'];bk.mail=\'\';bk.error=\'\';draw()',s===x?'primary':'btn')+'</div>').join('')+'</section>':'')+
  (s?'<section class="box"><div class="bar"><b>'+val(s.vessel)+' · '+val(s.voyage)+'</b>'+btn('预览订舱邮件','preview19()','primary')+'</div></section>':'')+'</div>'+
  writePanel()+'<div id="book-preview">'+(bk.mail?'<section class="box"><h3>邮件草稿 · 未发送</h3><p style="white-space:pre-wrap">'+esc(bk.mail)+'</p><small>正文仅供参考。正式提交按 JusGO 业务规则处理，发信以实际回执为准。</small></section>':'')+'</div></div></div>'
 }
@@ -840,6 +846,16 @@ function modal19(title,body){
  d.onclose=null
  d.innerHTML='<div class="bar"><h2>'+esc(title)+'</h2>'+btn('关闭',"$('dialog').close()")+'</div>'+body
  if(!d.open)d.showModal()
+}
+function sent19(i){
+ const target=watches[i]
+ modal19('登记实际发信时间 · '+target.number,'<form id="sent19"><label>成功发信凭证上的北京时间<input required type="datetime-local" name="sent"></label><p>仅登记本次委托，请核对单号及时间。登记后将据此计算 24 和 48 小时跟进。</p><p role="alert" id="sentError"></p><button class="primary">确认已核实发信凭证</button></form>')
+ $('#sent19').onsubmit=async e=>{
+  e.preventDefault()
+  if(watchBusy||watches[i]?.id!==target.id)return
+  if(await watch19('sent',i,{sent:e.currentTarget.elements.sent.value+':00+08:00'}))$('dialog').close()
+  else if($('#sentError'))$('#sentError').textContent=watchError
+ }
 }
 function watchSetup(){
  const r=bk.row
@@ -861,7 +877,7 @@ async function watch19(action='list',i=0,params={}){
  const version=++watchVersion,epoch=authEpoch
  watchBusy=true
  try{
-  const result=await panelBooking('watch',{action,id:watches[i]?.id,...params,confirm:action==='close'})
+  const result=await panelBooking('watch',{action,id:watches[i]?.id,...params,confirm:action==='close'||action==='sent'})
   if(epoch!==authEpoch||version!==watchVersion)return false
   const rows=result.rows
   if(!Array.isArray(rows)||rows.some(x=>!x.issues))throw Error('监控数据格式错误')
@@ -877,8 +893,8 @@ function watchBoard(full=false,number=''){
   if(number&&number!==w.number)return ''
   const s=w.snapshot||{},issues=Object.values(w.issues)
   const open=issues.filter(x=>x.state!=='closed')
-  const active=full?issues:open
-  const card=active.map(x=>'<div class="issue19"><b>'+esc(x.level+' · '+x.label)+'</b><p>'+({open:'处理中',review:'待货主确认恢复',closed:'已关闭'}[x.state])+' · 负责人：货主</p>'+
+  const active=(full?issues:open).sort((a,b)=>a.level.localeCompare(b.level))
+  const card=active.map(x=>'<div class="issue19"><b>'+esc(x.level+' · '+x.label)+'</b><p>'+({open:'处理中',review:'待货主确认恢复',closed:'已关闭'}[x.state])+' · 负责人：货主 · 下次核查 '+when19(w.next)+'</p>'+
    (x.state==='review'&&full?btn('核实后关闭',"watch19('close',"+i+",{issue:'"+x.id+"'})",'btn'):'')+
    (full?'<details><summary>处置历史 · '+x.events.length+'</summary>'+x.events.map(t=>'<p>'+when19(t.at)+'　'+esc(t.event)+'</p>').join('')+'</details>':'')+'</div>').join('')
   const alert=open.some(x=>x.level!=='P3'&&x.unread)
@@ -886,8 +902,8 @@ function watchBoard(full=false,number=''){
   '<small>JusGO · 北京时间 '+when19(w.checked)+' 核对 · '+(w.paused?'已暂停':'下次 '+when19(w.next))+'</small>'+
   (w.error?'<p class="orange">'+esc(w.error)+'</p>':'')+
   (alert?'<p role="alert" class="orange">重要异常待处理　'+btn('已读',"watch19('ack',"+i+")")+'</p>':'')+card+
-  (full?'<div class="facts">'+[['基准 ETA',w.baseline],['最新 ETA',s.eta],['已核实发信',w.sent],['回执时间',w.reply],['船名航次',[s.vessel,s.voyage].filter(Boolean).join(' ')],['放舱号',s.so]].map(([k,v])=>'<div><small>'+k+'</small><br>'+val(v)+'</div>').join('')+'</div><p>'+esc(s.note||'')+'</p><small>'+esc((s.gaps||[]).join(' · '))+'</small>'+
-  '<div class="pills">'+btn('立即复核',"watch19('refresh',"+i+")",'btn')+btn(w.paused?'恢复监控':'暂停监控',"watch19('pause',"+i+")")+
+  (full?'<div class="facts">'+[['基准 ETA',w.baseline],['最新 ETD',s.etd],['最新 ETA',s.eta],['已核实发信',w.sent],['回执时间',w.reply],['船名航次',[s.vessel,s.voyage].filter(Boolean).join(' ')],['放舱号',s.so],['回执判定',s.outcome],['信件核对',s.conflict?'存在冲突':s.note?'已匹配':'待核实']].map(([k,v])=>'<div><small>'+k+'</small><br>'+val(v)+'</div>').join('')+'</div><p>'+esc(s.note||'')+'</p><small>'+esc((s.gaps||[]).join(' · '))+'</small>'+
+  '<div class="pills">'+(w.sent?'':btn('登记发信时间','sent19('+i+')','btn'))+btn('立即复核',"watch19('refresh',"+i+")",'btn')+btn(w.paused?'恢复监控':'暂停监控',"watch19('pause',"+i+")")+
   (open.some(x=>x.key==='pending'||x.key.startsWith('mail'))?btn('起草跟进邮件','followMail19('+i+')','btn'):'')+'</div>':btn('查看监控与处置','move(3)'))+'</article>'
  }).join('')
  return (watchError?'<p class="orange">'+esc(watchError)+'</p>':'')+(out?'<section class="monitor19"><h3>订舱监控 · 本机</h3>'+out+'</section>':'')
@@ -947,13 +963,36 @@ async function import19(file){
   $('#apply19').onclick=()=>{if(state!==bk)return;for(const [k,v] of Object.entries(values))changeRequest(k,v);bk.source='本机文件 · '+file.name;$('dialog').close();draw()}
  }catch(e){if(state===bk){bk.error=e instanceof SyntaxError?'文件格式错误，请检查 JSON':e.message;draw()}}
 }
+function quote19(i){
+ const x=bk.sailings[i],current=x.quote||{}
+ modal19('录入已核实报价','<p>'+val(x.vessel)+' · '+val(x.voyage)+' · '+val(dayText(x.etd))+'</p><form id="quote-form" class="inputs"><label>币种<input required pattern="[A-Za-z]{3}" maxlength="3" placeholder="USD" name="currency" value="'+esc(current.currency||'')+'"></label><label>本票总价<input required type="number" name="amount" min="0.01" step="0.01" value="'+esc(current.amount||'')+'"></label><label>费用口径<input required name="basis" maxlength="70" placeholder="如港到港含附加费" value="'+esc(current.basis||'')+'"></label><label>报价依据<input required name="source" maxlength="80" placeholder="货代及报价凭证" value="'+esc(current.source||'')+'"></label><button class="primary">用于本次比选</button></form><small>仅用于本机比选，不回写费用。缺价、币种或口径不同均不参与价格排名。</small>')
+ $('#quote-form').onsubmit=e=>{
+  e.preventDefault()
+  const q=Object.fromEntries(new FormData(e.currentTarget))
+  if(!q.basis.trim()||!q.source.trim()||!(Number(q.amount)>0))return
+  x.quote={...q,currency:q.currency.toUpperCase(),basis:q.basis.trim(),amount:Number(q.amount)}
+  bk.sailings=sort19(bk.sailings,bk.mode)
+  $('dialog').close();draw()
+ }
+}
+function comparable19(items){
+ return items.length>1&&items.every(x=>x.quote&&x.quote.currency===items[0].quote.currency&&x.quote.basis===items[0].quote.basis&&x.quote.amount>0)
+}
+function cost19(x){
+ const q=x.quote
+ return q?'<small> · '+val(q.currency)+' '+val(q.amount)+' · '+val(q.basis)+' · '+val(q.source)+'</small>':'<small> · 待询价</small>'
+}
+
 function sort19(items,mode='balance'){
  const transit=x=>Number(x.transitTime)>0?Number(x.transitTime):999
- const score=x=>mode==='time'?transit(x):mode==='direct'?Number(String(x.isTransit)!=='0'):x.offset*2+Number(String(x.isTransit)!=='0')*3+transit(x)
+ const priced=comparable19(items)
+ const floor=priced?Math.min(...items.map(x=>x.quote.amount)):0
+ const cost=x=>priced?(x.quote.amount/floor-1)*10:0
+ const score=x=>mode==='cost'&&priced?cost(x):mode==='time'?transit(x):mode==='direct'?Number(String(x.isTransit)!=='0'):x.offset*2+Number(String(x.isTransit)!=='0')*3+transit(x)+cost(x)
  return [...items].sort((a,b)=>score(a)-score(b)||a.offset-b.offset||transit(a)-transit(b))
 }
 function sailOptions19(){
- return '<div class="booking-actions">'+Object.entries({balance:'综合推荐',time:'时效优先',direct:'直达优先'}).map(([k,t])=>btn(t,"bk.mode='"+k+"';bk.sailings=sort19(bk.sailings,bk.mode);draw()",(bk.mode||'balance')===k?'primary':'btn')).join('')+'</div><small>综合排序参考航程、偏离目标天数与中转。运价和舱位待核实，未计入排名。</small>'
+ return '<div class="booking-actions">'+Object.entries({balance:'综合推荐',time:'时效优先',direct:'直达优先',...comparable19(bk.sailings)?{cost:'成本优先'}:{}}).map(([k,t])=>btn(t,"bk.mode='"+k+"';bk.sailings=sort19(bk.sailings,bk.mode);draw()",(bk.mode||'balance')===k?'primary':'btn')).join('')+'</div><small>综合排序参考航程、偏离目标天数与中转。'+(comparable19(bk.sailings)?'已计入同币种同口径报价。':'报价不全或口径不同，暂不比较成本。')+'舱位待核实。</small>'
 }
 function preview19(){
  previewBooking()

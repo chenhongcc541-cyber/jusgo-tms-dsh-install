@@ -67,5 +67,23 @@ test('SQLite watch survives restart, isolates identities, catches up after four 
  current+=15*60000;fail=false
  const r=(await resumed({action:'tick'})).rows[0]
  assert.equal(calls,3);assert.equal(r.error,'')
+ await resumed({action:'start',id:'2',number:'QA2'})
+ const a={action:'sent',id:'2',sent:iso(0),confirm:true}
+ await assert.rejects(resumed({...a,confirm:false}))
+ await assert.rejects(resumed({...a,sent:iso(10)}))
+ assert.equal((await resumed(a)).rows.find(w=>w.id==='2').sent,a.sent)
+ await assert.rejects(resumed(a))
  db.close()
+})
+test('only a processed, unambiguous refusal is a rejection',async ctx=>{
+ const w=watch(),receipt={bookingOrderId:1,forwarderId:22,responseTime:iso(4),receiptType:'REJECT',status:'PROCESSED'},receipts=[receipt]
+ ctx.mock.method(globalThis,'fetch',async url=>Response.json({success:true,data:
+  url.includes('receipt/')?receipts:url.includes('booking-result')?{}:{id:1,orderNumber:w.number,forwarderId:22}}))
+ const read=()=>snapshot(w,{JUSGO_KEY:'fixture'})
+ assert.equal((await read()).failure,true)
+ receipts.push({...receipt,receiptType:'ACCEPT'})
+ const conflict=await read()
+ assert.ok(conflict.conflict&&!conflict.failure&&!conflict.reply)
+ receipts.shift()
+ assert.match((await read()).outcome,/接受/)
 })

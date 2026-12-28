@@ -69,14 +69,21 @@ export async function snapshot(w,env){
  const inbound=thread.filter(x=>x.received===true&&x.messageId&&time(x.mailTime)>=time(w.sent))
  const replies=[...inbound.map(x=>x.mailTime),...same.map(x=>x.responseTime)].filter(x=>time(x)>=time(w.sent)).sort((a,b)=>time(a)-time(b))
  const status=safe(row.status)
- const confirmed=!!(linked&&out.soNumber)
- const failure=['REJECTED','BOOKING_FAILED','FAILED'].includes(status)||['REJECTED','BOOKING_FAILED'].includes(row.subStatus)
+ const sorted=same.filter(x=>Number.isFinite(time(x.responseTime))&&x.status!=='EXPIRED').sort((a,b)=>time(b.responseTime)-time(a.responseTime))
+ const latest=sorted[0]
+ const kind=latest?.receiptType
+ const ambiguous=!!latest&&sorted.some(x=>x.responseTime===latest.responseTime&&x.receiptType!==kind)
+ const rejected=!ambiguous&&kind==='REJECT'&&latest.status==='PROCESSED'
+ const confirmed=!!(linked&&out.soNumber&&!ambiguous&&!rejected&&!['QUOTE','ACCEPT','REJECT'].includes(kind))
+ const failure=rejected||['REJECTED','BOOKING_FAILED','FAILED'].includes(status)||['REJECTED','BOOKING_FAILED'].includes(row.subStatus)
  const timeline=Array.isArray(row.statusTimeline)?row.statusTimeline.map(x=>({status:safe(x.status),occurredTime:x.occurredTime})):null
- return {status,eta:linked&&out.eta||row.eta,etd:linked&&out.etd||row.etd,so:linked?safe(out.soNumber):'',vessel:linked?safe(out.vesselName):'',voyage:linked?safe(out.voyageNumber):'',
-  confirmed,failure,reply:replies[0],pending:!confirmed&&!failure&&!!(same.length||inbound.length||record&&!matched),
-  inboxChecked:!!receipts&&receipts.total===same.length&&(!row.mailAnalysisRecordId||!!matched),
+ const conflict=ambiguous||!!record&&!matched||failure&&confirmed||rejected&&!!linked
+ const outcome=conflict?'证据冲突，人工核实':failure?'失败或拒绝':confirmed?'已核实放舱号':kind==='ACCEPT'?'货代接受，待确认放舱':kind==='QUOTE'?'报价待核实':kind==='CONFIRM'?'确认回执，待核实放舱':'待核实'
+ return {status,outcome,eta:linked&&out.eta||row.eta,etd:linked&&out.etd||row.etd,so:linked?safe(out.soNumber):'',vessel:linked?safe(out.vesselName):'',voyage:linked?safe(out.voyageNumber):'',
+  confirmed:confirmed&&!conflict,failure:failure&&!conflict,reply:conflict?undefined:replies[0],pending:!!conflict||!confirmed&&!failure&&!!(same.length||inbound.length||record&&!matched),
+  inboxChecked:!conflict&&!!receipts&&receipts.total===same.length&&(!row.mailAnalysisRecordId||!!matched),
   timeline,timelineComplete:!!timeline?.length&&timeline.every(x=>Number.isFinite(time(x.occurredTime))),
-  note:matched?safe(record.aiSummary):'',conflict:!!record&&!matched,receiptCount:same.length,
+  note:matched?safe(record.aiSummary):'',conflict:!!conflict,receiptCount:same.length,
   gaps:[!receipts&&'回执未读取',!result&&'结果未读取',!linked&&'放舱依据待核实',row.mailAnalysisRecordId&&!matched&&'邮件归属待核实',!Number.isFinite(time(linked&&out.eta||row.eta))&&'到港时间或时区待核实'].filter(Boolean)}
 }
 export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
@@ -94,9 +101,9 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
    if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新加载授权范围')
    save(w)
   }
-  const w=rows.find(x=>x.id===a.id)
+  const w=rows.find(x=>x.id===String(a.id))
   if(a.action==='start'){
-   if(!orderId(a.id)||!safe(a.number)||w)fail('请核对订舱单，避免重复监控')
+   if(!orderId(a.id)||!safe(a.number)||safe(a.number)!==a.number||safe(a.node||'')!==(a.node||'')||w)fail('请核对订舱单，避免重复监控')
    const item={id:String(a.id),number:safe(a.number),issues:{},node:safe(a.node),due:a.due,sent:a.sent,baseline:a.baseline}
    if(item.sent&&(!Number.isFinite(time(item.sent))||time(item.sent)>clock()))fail('请填写已核实的发信时间')
    if(Boolean(item.node)!==Boolean(item.due)||item.due&&!Number.isFinite(time(item.due))||item.baseline&&!Number.isFinite(time(item.baseline)))fail('请核对节点与基准时间')
@@ -107,7 +114,11 @@ export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
    for(const item of rows.filter(x=>!x.paused&&x.next<=clock()))await check(item)
   }else if(a.action!=='list'){
    if(!w)fail('请先选择已监控的订舱单')
-   if(a.action==='refresh')await check(w)
+   if(a.action==='sent'){
+    if(w.sent||a.confirm!==true||!Number.isFinite(time(a.sent))||time(a.sent)>clock())fail('请核对发信凭证，不能重复登记或使用未来时间')
+    w.sent=a.sent
+    await check(w)
+   }else if(a.action==='refresh')await check(w)
    else if(a.action==='close'&&a.confirm===true){await check(w);closeIssue(w,a.issue,clock());save(w)}
    else if(a.action==='pause'){w.paused=!w.paused;save(w)}
    else if(a.action==='ack'){for(const x of Object.values(w.issues))x.unread=false;save(w)}

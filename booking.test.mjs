@@ -169,3 +169,14 @@ test('no fabricated send time; use only verified send timestamp',()=>{
  exec("watches=[{number:'QA',sent:'2027-01-01T12:00:00+08:00',issues:{}}];bookPlan(48)")
  assert.equal(exec('draft.when'),'2027-01-03T12:00')
 })
+test('quote ranking requires complete like-for-like evidence',()=>{
+ const {exec}=ui()
+ exec("const offers=[1,2].map(n=>({transitTime:n,offset:0,isTransit:0,quote:{currency:'USD',basis:'all',amount:300-100*n}}))")
+ assert.equal(exec("sort19(offers,'cost')[0].transitTime"),2)
+ assert.equal(exec("sort19(offers,'time')[0].transitTime"),1)
+ for(const change of ["offers[1].quote.currency='EUR'","offers[1].quote.currency='USD';offers[1].quote.basis='partial'","delete offers[1].quote"]){
+  exec(change)
+  assert.equal(exec('comparable19(offers)'),false)
+  assert.equal(exec("sort19(offers,'cost')[0].transitTime"),1)
+ }
+})
