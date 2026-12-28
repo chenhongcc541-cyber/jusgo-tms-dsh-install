@@ -56,6 +56,11 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 ## 1.1.0-test.18 · 本地候选
 DSH 交互面板复用船期的 JusGO 授权。未配置本地开关时允许逐票核对并确认 UAT 请求，JusGO 服务端决定实际权限。已显式设置 JUSGO_BOOKING_ALLOW_WRITE 且值不为 1 时保持只读。通用工具和对话模型仍然只允许预览。
 
+## 1.1.0-test.19 · UAT 订舱授权复用修复
+
+修复此前订舱协同查询出现 0 票的问题：订舱读取与写入回执使用 `JUSGO_KEY`，缺失时优先复用宿主已保存的订舱协同 UAT 令牌（原订舱协同 UAT 工具同一把授权，指纹在诊断中脱敏展示），最后才回落共享 JusLink 钥匙串记录。此前直接回落 JusLink 记录导致使用了一把订舱名下无数据的钥匙串凭证，接口与分页本身没有问题。回执链同样适用该顺序。节点测试在内存凭证模式下运行，不会读取宿主凭证或发送真实请求；隔离 QA 钥匙串行为不变。
+>>>>>>> a736282 (test.19: reuse the approved host JusGO booking UAT token before the shared JusLink keychain credential)
+
 ## 1.1.0-test.20 · Mac 验收候选
 
 以本节和 acceptance/RUN.md 为准。DSH Agent 仅执行真机验收和通过后快进发布，不接手修改。用户授权沿用 test.18。test.19 起，本机 SQLite 在发起写入前按授权与请求记录防重标识，重启保留。结果不明或完全相同的委托被阻止时先查原单和操作日志。

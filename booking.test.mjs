@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {booking,verifyScope,operations} from './booking.mjs'
+import {booking,verifyScope,operations,bookingToken} from './booking.mjs'
 import {rpc} from './core.mjs'
 import {createAuth} from './auth.mjs'
 import {readFileSync} from 'node:fs'
@@ -179,6 +179,32 @@ test('quote ranking requires complete like-for-like evidence',()=>{
   assert.equal(exec('comparable19(offers)'),false)
   assert.equal(exec("sort19(offers,'cost')[0].transitTime"),1)
  }
+test('booking reuses the approved host UAT token before the shared JusLink key',async t=>{
+ const reqs=[]
+ t.mock.method(globalThis,'fetch',async (url,o)=>{reqs.push([String(url),o]);return ok(page())})
+ const bookingEnv={JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking',JUSLINK_KEY:'fixture-default'}
+ await booking({},bookingEnv)
+ assert.equal(reqs[0][1].headers.Authorization,'Bearer fixture-host-booking')
+ reqs.length=0
+ // An explicitly configured JusGO key keeps the highest priority.
+ await booking({},{JUSGO_KEY:'fixture-jusgo',JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking',JUSLINK_KEY:'fixture-default'})
+ assert.equal(reqs[0][1].headers.Authorization,'Bearer fixture-jusgo')
+ reqs.length=0
+ // Without any credential the readable error is unchanged.
+ await assert.rejects(booking({},{FOURPL_KEY:'x'}),/JusGO/)
+ // bookingToken reports a masked source only, never the raw credential.
+ const token=bookingToken({JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking'})
+ assert.equal(token.source,'host:JUSGO_BOOKING_UAT_TOKEN')
+ assert.match(token.fingerprint,/^[0-9a-f]{12}$/)
+ assert.notEqual(token.fingerprint,'fixture-host-booking')
+ assert.equal(bookingToken({}),null)
+ // Booking write policy accepts the reused host token and explicit host lockdown wins.
+ const policy=(await import('./booking-actions.mjs')).panelPolicy
+ assert.equal(policy({JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking'},undefined),'confirm')
+ assert.equal(policy({JUSLINK_KEY:'fixture-default'},undefined),'confirm')
+ assert.equal(policy({JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking'},'0'),'blocked')
+ assert.equal(policy({},undefined),'connect')
+
 })
 test('empty list probes legacy service defaults without switching identities or replacing counts',async t=>{
  const calls=[]

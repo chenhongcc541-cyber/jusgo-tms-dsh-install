@@ -1,8 +1,10 @@
 // Only the panel can request a review. No commit operation is exposed to the model.
 import {createHash,randomUUID} from 'node:crypto'
-import {booking} from './booking.mjs'
+import {booking,bookingToken} from './booking.mjs'
 const fail=m=>{throw Error(m)}
-const tokenOf=e=>e.JUSGO_KEY||e.JUSLINK_KEY
+// Same reuse chain as the read path: explicit JusGO key, host UAT booking
+// token, then the shared JusLink key.
+const tokenOf=e=>bookingToken(e)?.token
 const fingerprint=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 const text=(s,max=160)=>typeof s==='string'&&s.trim().length<=max?s.trim():''
 const id=x=>/^[1-9]\d{0,18}$/.test(String(x))&&BigInt(x)<=9223372036854775807n?String(x):fail('请核对业务 ID')

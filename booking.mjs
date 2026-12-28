@@ -1,4 +1,8 @@
 // Fixed UAT contract. Use the same credential as the JusGO sailing connector.
+import {createHash} from 'node:crypto'
+// Fixed UAT contract. Reuse the JusGO sailing credential and the approved
+// UAT booking collaboration token that the original booking tool already
+// stores on this host.
 export const operations = {
   "detail": ["GET", "ai-booking-collaboration/mail-analysis-records/{id}", false, [["id", "path", true]], false, "查询邮件解析记录详情"],
   "detail_1": ["GET", "ai-booking-collaboration/booking-requirements/{id}", false, [["id", "path", true]], false, "查询订舱需求详情"],
@@ -43,8 +47,17 @@ export const operations = {
   "email-configs/search": ["POST", "booking-digital-agent-service/api/v1/booking-email-configs/search", false, [["page", "query", false], ["size", "query", false]], true, "email-configs/search"]
 }
 const fail=m=>{throw new Error(m)},pick=(o,ks)=>Object.fromEntries(ks.split(' ').filter(k=>['number','string'].includes(typeof o?.[k])).map(k=>[k,o[k]]))
+// Credential reuse order: an explicitly configured JusGO key wins, then the
+// approved UAT booking collaboration token from the host credential store
+// (the same authorization the original booking tool uses), then the shared
+// JusLink key. Returns a masked fingerprint, never the raw key.
+export function bookingToken(env){
+ const chosen=[['plugin:JUSGO_KEY',env.JUSGO_KEY],['host:JUSGO_BOOKING_UAT_TOKEN',env.JUSGO_BOOKING_UAT_TOKEN],['plugin:JUSLINK_KEY',env.JUSLINK_KEY]].find(([,v])=>typeof v==='string'&&v)
+ if(!chosen)return null
+ return {token:chosen[1],source:chosen[0],fingerprint:createHash('sha256').update(chosen[1]).digest('hex').slice(0,12)}
+}
 export async function booking(a,env,defaults=false){
- const token=env.JUSGO_KEY||env.JUSLINK_KEY
+ const resolved=bookingToken(env),token=resolved?.token
  const op=a.operation||'searchBookingOrders'
  if(!Object.hasOwn(operations,op))fail('未知订舱操作')
  const [method,path,write,params,hasBody,title]=operations[op]

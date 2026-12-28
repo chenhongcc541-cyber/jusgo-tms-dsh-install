@@ -1,4 +1,4 @@
-import {booking,operations,verifyScope} from './booking.mjs'
+import {booking,operations,verifyScope,bookingToken} from './booking.mjs'
 import {verify} from './verify.mjs'
 import {unsupportedScene,unavailableAnswer} from './capabilities.mjs'
 import {queryConnector} from './connector.mjs'
@@ -38,9 +38,10 @@ async function run(name,a,env,user){
  if(name==='tms_orders'||name==='tms_booking')return booking(a,env)
  if(name==='tms_booking_scope')return verifyScope(env,a.number)
  if(name==='tms_verify'){
-  const result=await verify((n,b)=>run(n,b,env,user),{version:VERSION,signal:env.QA_SIGNAL})
-  const check={name:'订舱协同 · JusGO',status:'blocked',reason:'请配置 JusGO 授权'}
-  if(env.JUSGO_KEY||env.JUSLINK_KEY){
+ const result=await verify((n,b)=>run(n,b,env,user),{version:VERSION,signal:env.QA_SIGNAL})
+  const resolved=bookingToken(env)
+  const check=resolved?{name:'订舱协同 · JusGO（凭证 '+resolved.source+' · 指纹 '+resolved.fingerprint+'）',status:'blocked',reason:'请配置 JusGO 授权'}:{name:'订舱协同 · JusGO',status:'blocked',reason:'请配置 JusGO 授权'}
+  if(resolved){
    try{
     const v=await verifyScope(env)
     Object.assign(check,{count:v.total,status:v.consistent&&v.total>0?'pass':'blocked',

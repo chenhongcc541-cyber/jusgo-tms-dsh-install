@@ -13,14 +13,22 @@ const base=process.env.TMS_HOME||join(homedir(),'.jusgo-tms')
 const ai=join(base,'ai.env')
 const aiConfig=existsSync(ai)?parseEnv(readFileSync(ai,'utf8')):{}
 const auth=createAuth(base,runtimeStore({explicitHome:qaMode?base:undefined,underNodeTest:!!process.env.NODE_TEST_CONTEXT||process.env.TMS_UNIT_TEST==='1'}))
-const actions=bookingActions({ledger:()=>config.DB,getConfig:()=>auth.config()})
+const actions=bookingActions({ledger:()=>config.DB,getConfig:()=>({...auth.config(),...hostBooking()})})
 export const bookingAction=actions.run
+// Reuse the approved UAT booking authorization that already exists on this
+// host (the original booking tool's stored credential). Node unit tests must
+// not read host credentials or send real requests.
+const hostBooking=()=>{
+  if(!!process.env.NODE_TEST_CONTEXT||process.env.TMS_UNIT_TEST==='1')return{}
+  const t=process.env.JUSGO_BOOKING_UAT_TOKEN
+  return typeof t==='string'&&t?{JUSGO_BOOKING_UAT_TOKEN:t}:{}
+}
 export const authAction=(name,a)=>{
  if(name!=='host_auth_status')actions.reset()
  const state=name==='host_auth_status'?auth.status():name==='host_auth_update'?auth.update(a):name==='host_auth_disconnect'?auth.disconnect():null
- return state&&{...state,bookingWrite:panelPolicy(auth.config())==='confirm'}
+  return state&&{...state,bookingWrite:panelPolicy({...auth.config(),...hostBooking()})==='confirm'}
 }
-const config={}
+const config={...hostBooking()}
 let db
 config.DB={prepare(sql){
  if(!db){
@@ -32,8 +40,6 @@ config.DB={prepare(sql){
  const stmt=db.prepare(sql);let args=[]
  return {bind(...values){args=values;return this},run(){return {meta:stmt.run(...args)}},all(){return {results:stmt.all(...args)}}}
 }}
-export const handle=(j,signal)=>{const current=auth.config(),owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current,...signal&&{QA_SIGNAL:signal}},owner)}
-
 import {createWatches} from './watch.mjs'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -43,3 +49,4 @@ async function macAlert(){
  return true
 }
 export const watchAction=createWatches(config.DB,()=>auth.config(),undefined,Date.now,macAlert)
+export const handle=(j,signal)=>{const current={...hostBooking(),...auth.config()},owner=createHash('sha256').update(JSON.stringify(['FOURPL_KEY','JUSGO_KEY','SKY_KEY','JUSLINK_KEY','JUSGO_BOOKING_UAT_TOKEN'].map(k=>current[k]||''))).digest('hex');return rpc(j,{...aiConfig,...config,...current,...signal&&{QA_SIGNAL:signal}},owner)}
