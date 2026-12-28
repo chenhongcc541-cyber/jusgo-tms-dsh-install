@@ -92,7 +92,7 @@ export function panelPolicy(config,flag=process.env.JUSGO_BOOKING_ALLOW_WRITE){
  if(flag!==undefined&&flag!=='1')return 'blocked'
  return tokenOf(config)?'confirm':'connect'
 }
-export function bookingActions({getConfig,allowed=()=>panelPolicy(getConfig())==='confirm',now=Date.now}){
+export function bookingActions({getConfig,ledger,allowed=()=>panelPolicy(getConfig())==='confirm',now=Date.now}){
  const pending=new Map(),attempts=new Map()
  function identity(env){return fingerprint(tokenOf(env)||'')}
  function reset(){pending.clear()}
@@ -122,14 +122,26 @@ export function bookingActions({getConfig,allowed=()=>panelPolicy(getConfig())==
    const current=await prepare(env,item.input)
    if(fingerprint(current)!==fingerprint(op)||owner!==identity(getConfig())||now()>=item.expires||!allowed())fail('请重新核对，授权、收件人、同航线记录或草稿状态已变化')
   }catch(e){attempts.delete(lock);throw e}
+  // Reserve atomically before crossing the network. An ambiguous POST must not replay after restart.
+  const db=ledger?.()
+  if(db){
+   db.prepare('CREATE TABLE IF NOT EXISTS booking_write_guard (signature TEXT PRIMARY KEY, started INTEGER, outcome TEXT)').run()
+   const claim=db.prepare("INSERT OR IGNORE INTO booking_write_guard VALUES(?,?,'unknown')").bind(lock,now()).run()
+   if(claim.meta.changes!==1){
+    attempts.delete(lock)
+    fail('本机已有相同操作记录，禁止重复写入，请查单并核对操作日志')
+   }
+  }
   attempts.set(lock,'attempted')
   const response=await post(env,op).catch(()=>null)
-  if(response?.error){attempts.delete(lock);fail(response.error)}
+  if(response?.error){db?.prepare('DELETE FROM booking_write_guard WHERE signature=?').bind(lock).run();attempts.delete(lock);fail(response.error)}
   const key=response?.key||op.key
   const row=key?await detail(env,key).catch(()=>null):null
   const verified=!!response&&String(row?.id)===key&&!!row?.orderNumber&&(create?
    draft(row)&&['shipperName','portOfLoading','portOfDischarge'].every(k=>op.body[k]===row[k]):
    op.review.orderNumber===row.orderNumber&&!!row.status&&row.status!=='DRAFT'&&row.subStatus!=='DRAFT'&&!/FAIL|CANCEL|REJECT|CLOSED|EXCEPTION/.test(row.status))
+  if(db&&verified)db.prepare("UPDATE booking_write_guard SET outcome='verified' WHERE signature=?").bind(lock).run()
+  if(owner!==identity(getConfig()))fail('授权已变化，请在原账户中查单，勿重复操作')
   return {action:op.action,verified,id:key,number:String(row?.id)===key?row?.orderNumber:undefined,status:row?.status,
    message:verified?(create?'已创建草稿，尚未提交':'提交请求已成功，已回查到状态变化。邮件送达及放舱待核实'):'执行结果待核实，请查看订舱单和操作日志，勿重复操作'}
  }

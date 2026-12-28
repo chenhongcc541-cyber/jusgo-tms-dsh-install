@@ -6,9 +6,9 @@ const key='987654321012345678',agent='123456789012345678'
 const request={company:'QA',pol:'CNSHA',pod:'AUMEL',date:'2027-01-02',cargo:'QA cargo',boxes:'2×40HQ,20GP×1'}
 const create={action:'create',request,forwarderId:agent}
 const submit={action:'submit',id:key,number:'BK-QA'}
-function rig(t){
+function rig(t,ledger){
  const s={enabled:true,account:'qa-fixture-only',time:1,writes:[],row:{id:key,status:'DRAFT',orderNumber:'BK-QA',forwarderId:agent,forwarderName:'Partner',emailToForwarder:'qa@example.invalid',shipperName:'QA',portOfLoading:'CNSHA',portOfDischarge:'AUMEL'}}
- const api=bookingActions({getConfig:()=>({JUSGO_KEY:s.account}),allowed:()=>s.enabled,now:()=>s.time})
+ const api=bookingActions({ledger,getConfig:()=>({JUSGO_KEY:s.account}),allowed:()=>s.enabled,now:()=>s.time})
  const ok=data=>Response.json({success:true,data})
  t.mock.method(globalThis,'fetch',async (url,o)=>{
   assert.equal(o.headers.Authorization,'Bearer '+s.account)
@@ -105,4 +105,26 @@ test('JusGO server denial is distinct from local read-only and cannot return a s
  const s=rig(t),normal=globalThis.fetch
  t.mock.method(globalThis,'fetch',async(url,o)=>url.endsWith('/create')?new Response(null,{status:403}):normal(url,o))
  await assert.rejects(s.commit(await s.review(create)),/UAT 拒绝当前 JusGO/)
+})
+
+test('SQLite blocks identical draft after lost response across host restarts, separately by credential',async t=>{
+ const {DatabaseSync}=await import('node:sqlite')
+ const db=new DatabaseSync(':memory:')
+ const ledger=()=>({prepare(sql){const q=db.prepare(sql);let values=[]
+  return {bind(...a){values=a;return this},run(){return {meta:q.run(...values)}}}}})
+ const s=rig(t,ledger)
+ s.timeout=true
+ assert.equal((await s.commit(await s.review(create))).verified,false)
+ const retry=async()=>{
+  const api=bookingActions({ledger,getConfig:()=>({JUSGO_KEY:s.account})})
+  const p=await api.run('host_booking_review',create)
+  return api.run('host_booking_commit',{confirm:true,ticket:p.ticket,action:'create'})
+ }
+ await assert.rejects(retry(),/禁止重复写入/)
+ assert.equal(s.writes.length,1)
+ s.account='second-fixture';s.timeout=false
+ assert.equal((await retry()).verified,true)
+ await assert.rejects(retry(),/禁止重复写入/)
+ assert.equal(s.writes.length,2)
+ db.close()
 })

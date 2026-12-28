@@ -13,7 +13,7 @@ const base=process.env.TMS_HOME||join(homedir(),'.jusgo-tms')
 const ai=join(base,'ai.env')
 const aiConfig=existsSync(ai)?parseEnv(readFileSync(ai,'utf8')):{}
 const auth=createAuth(base,runtimeStore({explicitHome:qaMode?base:undefined,underNodeTest:!!process.env.NODE_TEST_CONTEXT||process.env.TMS_UNIT_TEST==='1'}))
-const actions=bookingActions({getConfig:()=>auth.config()})
+const actions=bookingActions({ledger:()=>config.DB,getConfig:()=>auth.config()})
 export const bookingAction=actions.run
 export const authAction=(name,a)=>{
  if(name!=='host_auth_status')actions.reset()
