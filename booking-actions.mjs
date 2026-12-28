@@ -11,13 +11,23 @@ const id=x=>/^[1-9]\d{0,18}$/.test(String(x))&&BigInt(x)<=9223372036854775807n?S
 const detail=(env,key)=>booking({operation:'getBookingOrder_1',input:JSON.stringify({path:{id:key}})},env).then(x=>x.rows[0])
 function day(s){
  if(!/^\d{4}-\d\d-\d\d$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s)fail('请核对日期')
- return s+'T00:00:00+08:00'
+ // The UAT contract uses LocalDateTime: dates must carry Beijing wall-clock
+ // values without a textual offset, otherwise the gateway rejects the JSON.
+ return s+'T00:00:00'
+}
+function beijingWall(v,base){
+ const shifted=base+28800000
+ if(!Number.isFinite(shifted))fail('请核对船期时间')
+ return new Date(shifted).toISOString().slice(0,19)
 }
 function instant(v){
- if(typeof v==='number'&&v>1e12&&Number.isFinite(new Date(v).getTime()))return new Date(v).toISOString()
+ if(typeof v==='number'&&v>1e12&&Number.isFinite(new Date(v).getTime()))return beijingWall(v,v)
  if(typeof v==='string'&&v.length===10)return day(v)
  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/.test(v)||!Number.isFinite(Date.parse(v)))fail('请核对船期时间')
- return v.replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(v)?'':'+08:00')
+ // Convert any aware instant to its Beijing wall clock; naive values are
+ // already Beijing local and are passed through untouched.
+ if(/Z$|[+-]\d\d:\d\d$/.test(v))return beijingWall(v,Date.parse(v))
+ return v.replace(' ','T')
 }
 export function draftBody(request={},sailing){
  const shipperName=text(request.company),cargoDescription=text(request.cargo)

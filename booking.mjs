@@ -110,7 +110,7 @@ export async function booking(a,env,defaults=false){
  }
  const r=await fetch('https://uat.jusda.cloud/api/'+route+(q.size?'?'+q:''),{method,redirect:'error',headers:{Authorization:'Bearer '+token,clientId:'jus_go','Accept-Language':'zh-CN','Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(25000)}).catch(()=>fail('UAT 订舱连接失败'))
  if([401,403].includes(r.status))fail('UAT 订舱授权无效或无访问权限，请核对 JusGO 授权')
- if(!r.ok)fail('UAT 订舱接口 HTTP '+r.status)
+ if(!r.ok)fail('UAT 订舱接口 HTTP '+r.status+(op==='progress'?'（订舱进度接口当前版本未发布，暂不能核对提交及线下登记记录）':op==='bookingOrderLogs'?'（订舱操作日志接口当前版本未发布，请在业务系统内核对操作记录）':''))
  const raw=await r.text()
  if(raw.length>8000000)fail('请缩小查询范围')
  let obj;try{obj=JSON.parse(raw.replace(/("(?:id|\w+Id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g,'$1"$2"'),(k,v)=>/password|secret|token|authorization|apiKey|rawMail|mailContent|htmlBody/i.test(k)||typeof v==='string'&&v.includes(token)?undefined:v)}catch{fail('UAT 返回格式异常，请重试')}

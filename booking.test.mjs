@@ -179,6 +179,8 @@ test('quote ranking requires complete like-for-like evidence',()=>{
   assert.equal(exec('comparable19(offers)'),false)
   assert.equal(exec("sort19(offers,'cost')[0].transitTime"),1)
  }
+})
+
 test('booking reuses the approved host UAT token before the shared JusLink key',async t=>{
  const reqs=[]
  t.mock.method(globalThis,'fetch',async (url,o)=>{reqs.push([String(url),o]);return ok(page())})
@@ -204,7 +206,20 @@ test('booking reuses the approved host UAT token before the shared JusLink key',
  assert.equal(policy({JUSLINK_KEY:'fixture-default'},undefined),'confirm')
  assert.equal(policy({JUSGO_BOOKING_UAT_TOKEN:'fixture-host-booking'},'0'),'blocked')
  assert.equal(policy({},undefined),'connect')
+})
 
+test('booking dates serialize as Beijing LocalDateTime without offset, matching UAT contract',async t=>{
+ const {draftBody}=await import('./booking-actions.mjs')
+ const body=draftBody({company:'QA货主',pol:'cnsha',pod:'USLAX',date:'2027-01-05',cargo:'QA货物',boxes:'2×40HQ'},
+  {polCode:'CNSHA',podCode:'USLAX',etd:'2027-01-05T00:00+08:00',eta:'2027-01-21T00:00+08:00',vessel:'V',voyage:'V1',scac:'EGLV'})
+ assert.equal(body.cargoReadyDate,'2027-01-05T00:00:00')
+ assert.equal(body.etd,'2027-01-05T00:00:00')
+ assert.equal(body.eta,'2027-01-21T00:00:00')
+ assert.ok(!JSON.stringify(body).includes('+08:00'))
+ const naive=draftBody({company:'QA货主',pol:'CNSHA',pod:'USLAX',date:'2027-01-06',cargo:'QA货物',boxes:'40HQ×1'},
+  {polCode:'CNSHA',podCode:'USLAX',etd:'2027-01-06 03:00',vessel:'V',voyage:'V2'})
+ assert.equal(naive.etd,'2027-01-06T03:00')
+ assert.equal(naive.cargoReadyDate,'2027-01-06T00:00:00')
 })
 test('empty list probes legacy service defaults without switching identities or replacing counts',async t=>{
  const calls=[]
