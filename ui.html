@@ -283,7 +283,7 @@ function comparisonPanel(){
 }
 function snapshotContext(){return {active,draft:{...draft},nav,type,selectedOption,args:JSON.parse(JSON.stringify(args)),data:{...data},errors:{...errors},queryHint:{...queryHint},decisionGoal,editingFollow}}
 function beginRelated(k,a){backContext=snapshotContext();args[k]={...args[k],...a};type=k;active=null;editingFollow=false;move(1);if(k==='schedule'&&scheduleReady()||k==='sky')return query(k);if(k==='schedule'){queryHint.schedule='当前单据缺少完整港口或开船日期，请补充后查询。';draw()}}
-function move(j){bookingMode=false;bookingSeq++;if(j!==1)blockedScene='';viewEpoch++;resetWork=true;nav=j;if(j===2&&type==='schedule'){active=null;type='sky'}draw();scrollTo(0,0)}
+function move(j){if(j===0){if(busy){busy=false;chatEpoch++}active=null;backContext=null;editingFollow=false;selectedOption=-1;historyStart=chats.length}bookingMode=false;bookingSeq++;if(j!==1)blockedScene='';viewEpoch++;resetWork=true;nav=j;if(j===2&&type==='schedule'){active=null;type='sky'}draw();scrollTo(0,0)}
 function switchTo(k){blockedScene='';type=k;active=null;err='';editingFollow=false;move(k==='schedule'?1:nav===2?2:1);if(k!=='schedule'&&!data[k]&&!loading[k])return query(k)}
 function leaveDetail(){viewEpoch++;active=null;editingFollow=false;historyStart=chats.length;resetWork=true;draw()}
 function openRow(k,j,n=1){blockedScene='';
@@ -336,7 +336,7 @@ function composerKey(e){
 
 const isId=q=>/^[A-Z0-9][A-Z0-9-]{5,35}$/i.test(q)&&/\d/.test(q)&&!/^\d{4}-\d\d-\d\d$/.test(q)
 const idMatch=(r,q)=>[r.masterBillNo,r.masterBill,r.shipmentNo,r.waybillNo,r.bookingNo,...(r.boxes||[]).map(b=>b.containerNo)].some(x=>String(x||'').toUpperCase()===q)
-function resetChat(){if(busy){for(const k of Object.keys(progress))progress[k]++;loading={}}chatEpoch++;chats=[];historyStart=0;busy=false;quick='';chatNotice='';draw()}
+function resetChat(){if(active){active=null;backContext=null;editingFollow=false;viewEpoch++}if(busy){for(const k of Object.keys(progress))progress[k]++;loading={}}chatEpoch++;chats=[];historyStart=0;busy=false;quick='';chatNotice='';draw()}
 function currentQueryTime(d){return d?.queriedAt?new Date(d.queriedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):''}
 function deterministicSummary(r){
  const a=assessment(r)
@@ -369,13 +369,58 @@ function syncResults(result,view,epoch){if(epoch!==chatEpoch||!Array.isArray(res
   if(x.data&&Array.isArray(x.data.rows)){data[k]=x.data;args[k]={...defaultArgs()[k],...x.args};delete args[k].page;if(!primary||x.data.rows.length>0&&!primary.data?.rows?.length)primary={k,data:x.data}}
   else if(!primary)primary={k}
  }
- if(primary&&view===viewEpoch){type=primary.k;active=null;nav=1;const num=String(args[type]?.number||'').toUpperCase();const hits=(primary.data?.rows||[]).map((r,i)=>num&&idMatch(r,num)?i:-1).filter(i=>i>=0);if(hits.length===1)openRow(type,hits[0],1)}
+ if(primary&&view===viewEpoch){type=primary.k;active=null}
 }
+function homeTalk(){
+ if(!chats.length&&!busy)return ''
+ return '<section class="home-talk" aria-label="工作台对话"><div class="bar"><b>工作台对话</b>'+btn('新对话','resetChat()')+'</div><div class="home-replies" aria-live="polite">'+chats.slice(-8).map(([who,msg])=>'<div class="conversation '+(who==='我'?'mine':'')+'"><small>'+esc(who)+'</small>'+(who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>')+'</div>').join('')+(busy?'<p role="status">正在处理…</p>':'')+'</div></section>'
+}
+function bookingIntent(q){
+ if(!q||unsupportedScene(q)||/取消订[舱仓]|不要.{0,6}订舱|不想.{0,6}订舱|撤销|退舱/.test(q))return null
+ const id=q.match(/(?:^|[^A-Za-z0-9])(BK[0-9A-Z-]{4,40})(?![A-Za-z0-9-])/i)?.[1]
+ if(id&&!/天眼|轨迹|在途|追踪/.test(q))return {tab:'orders',number:id.toUpperCase()}
+ if(!/订舱|订仓|订.{0,5}(?:一票|一个|海运|出口|集装箱).{0,8}(?:舱|海运|出口)|book(?:ing)?\s+(?:a\s+)?shipment/i.test(q))return null
+ if(/查(?:询|看)?|列表|多少|状态|进度|结果|回执|已有|记录|之前|哪几|哪些|打开订舱协同/.test(q)&&!/帮我.{0,3}(?:创建|新建|发起)/.test(q))return {tab:q.includes('订舱需求')?'requests':'orders'}
+ if(/新建|创建|新增|发起|申请|帮我|想|我要|如何|怎么|可以|能否|能不能|需要|准备|订一票|订一单|订个舱|^订[舱仓]$|海运出口|订舱委托|订舱[，,：:]|book(?:ing)?\s+(?:a\s+)?shipment/i.test(q))return {tab:'draft'}
+ if(/订舱协同|订舱单|订舱需求/.test(q))return {tab:q.includes('需求')?'requests':'orders'}
+ return null
+}
+function prefillBooking(q){
+ const draft={}
+ const ports=q.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2}[A-Z0-9]{3})\s*(?:到|至|→|->|—|-)\s*([A-Z]{2}[A-Z0-9]{3})(?![A-Z0-9])/)
+ const get=re=>q.match(re)?.[1]?.trim()
+ draft.pol=get(/(?:起运港|装港|出发港)\s*[:：为]?\s*([a-z]{2}[a-z0-9]{3})(?![a-z0-9])/i)?.toUpperCase()||ports?.[1]
+ draft.pod=get(/(?:目的港|卸港)\s*[:：为]?\s*([a-z]{2}[a-z0-9]{3})(?![a-z0-9])/i)?.toUpperCase()||ports?.[2]
+ draft.date=get(/(?:出货|货好|备货)(?:日期|时间|日)?\s*[:：为]?\s*(\d{4}-\d\d-\d\d)/)
+ draft.company=get(/(?:货主公司|货主|发货方|公司)\s*[:：为]\s*([^，,。；;\n]{1,100})/)
+ draft.cargo=get(/(?:货物信息|货物|品名)\s*[:：为]\s*([^，,。；;\n]{1,100})/)
+ draft.boxes=get(/(\d{1,4}\s*[xX×*]\s*(?:20|40|45)(?:GP|HC|HQ|RF|OT|FR)|(?:20|40|45)(?:GP|HC|HQ|RF|OT|FR)\s*[xX×*]\s*\d{1,4})/i)
+ return Object.fromEntries(Object.entries(draft).filter(([,v])=>v))
+}
+function routeBooking(q,intent){
+ quick='';chatNotice='';historyStart=chats.length
+ if(intent.tab==='draft'){
+  if(!bk.receipt&&!bk.writing){
+   const fields=prefillBooking(q)
+   const conflict=Object.keys(fields).some(k=>bk.request[k]&&bk.request[k]!==fields[k])
+   if(!conflict){
+    if(Object.keys(fields).length){bk.selected=null;bk.sailings=null;bk.mail='';bk.review=null}
+    Object.assign(bk.request,fields)
+   }
+   bk.prompt=q
+   bk.intro=conflict?'已有草稿与新信息不同，已保留原内容。请核对或新建一票。':'可以。请核对货主、港口、出货日期、货物和箱型箱量。确认后才会在 JusGO 创建草稿，提交需要另行确认。'
+  }
+ }
+ return enterBooking(intent.number||'',intent.tab)
+}
+
 async function converse(){
  if(busy)return
  const q=quick.trim()
  if(!q){chatNotice='请输入要查询的单号或业务问题';draw();return}
  if(/sk-[a-z0-9_-]{8,}/i.test(q)){quick='';chatNotice='请勿在聊天中输入密钥';draw();return}
+ const intent=bookingIntent(q)
+ if(intent)return routeBooking(q,intent)
  const unsupported=unsupportedScene(q)||(blockedScene&&!/海运|船期|箱号|集装箱|海运运单|在途追踪|船公司/.test(q)&&!/^[A-Z]{4}\d{7}$/i.test(q)?blockedScene:'');if(unsupported){quick='';chats.push(['我',q],['提示',unavailableAnswer(unsupported).answer]);openBlocked(unsupported);return}
  blockedScene='';
  const scoped=active&&active.k!=='schedule'&&(nav===1||nav===2)&&!isId(q)&&!/[A-Z]{2,}[0-9-]{3,}/i.test(q)&&!/全部|所有|整体|其他|换一票|另一票/.test(q)
@@ -386,15 +431,13 @@ async function converse(){
   chats.push(['我',q],['AI','依据已加载记录 · '+currentQueryTime({queriedAt:active.time})+'\n'+deterministicSummary(r)+'\n'+note]);draw();return
  }
  const history=scoped?'当前单据 '+keyNames[active.k]+' '+ref(active.r)+'，仅按此编号查询。':chats.slice(historyStart).slice(-4).map(x=>x.slice(0,2).join(' ')).join(' · ').slice(-2200)
- quick='';chatNotice='';busy=true;chats.push(['我',q]);if(nav!==1&&nav!==2)nav=1;chatCollapsed=false;const epoch=++chatEpoch,view=viewEpoch;draw()
- try{const identifier=q.toUpperCase().match(/(?:^|[^A-Z0-9-])([A-Z][A-Z0-9-]{5,35})(?=$|[^A-Z0-9-])/g)?.map(x=>x.trim().replace(/^[^A-Z0-9-]+/,'')).filter(isId)||[];if(isId(q)||identifier.length===1&&!/船期|比选|方案|费用|成本|比较/.test(q)){await directIdentifier(isId(q)?q.toUpperCase():identifier[0],epoch);return}let d=await call('chat',{question:q,history,modelIndex});if(epoch!==chatEpoch||view!==viewEpoch)return;if(scoped&&(!active||d.results?.length!==1||d.results.some(x=>x.name!=='tms_'+active.k||x.data?.rows?.length!==1||x.data.total>1||x.data.pages>1||!norm(ref(active.r))||x.data.rows.some(r=>norm(ref(r))!==norm(ref(active.r)))))){chats.push(['提示','未得到当前单据的可核实结果，已保留原详情。']);return}if(!scoped)syncResults(d.results,view,epoch);else if(d.results.length===1&&d.results[0].data.rows.length===1){const fresh=d.results[0].data.rows[0],source=data[active.k],index=source?.rows.indexOf(active.r);if(index>=0){source.rows[index]=fresh;active.r=fresh;active.time=d.results[0].data.queriedAt;active.check=null;if(active.k==='4pl')checkPeer(active)}}const hit=(d.results||[]).find(x=>x.data?.rows?.length);let reply=d.answer||'查询完成，请查看右侧业务信息。';const returned=Array.isArray(d.results)?d.results:[],failed=returned.some(x=>x.error||!Array.isArray(x.data?.rows)),claimsEmpty=/未(?:查到|查询到|找到)|无匹配|没有(?:匹配|找到)|零条|0\s*条/.test(reply);if(hit&&claimsEmpty)reply='已返回业务记录，请查看右侧查询结果。'+(hit.data.rows.length===1?'\n'+deterministicSummary(hit.data.rows[0]):'');if(failed&&!hit)reply='部分或全部业务查询失败，暂不能判断是否存在匹配记录。请检查右侧查询状态后重试。';else if(failed&&hit)reply+='\n另有部分来源查询失败，不能视为无记录。';else if(!returned.length&&claimsEmpty)reply='本次没有执行实时业务查询，无法确认是否存在匹配记录。请补充查询条件后重试。';chats.push(['AI',reply])}
+ quick='';chatNotice='';busy=true;chats.push(['我',q]);if(nav===0)active=null;chatCollapsed=false;const epoch=++chatEpoch,view=viewEpoch;draw()
+ try{const identifier=q.toUpperCase().match(/(?:^|[^A-Z0-9-])([A-Z][A-Z0-9-]{5,35})(?=$|[^A-Z0-9-])/g)?.map(x=>x.trim().replace(/^[^A-Z0-9-]+/,'')).filter(isId)||[];if(isId(q)||identifier.length===1&&!/船期|比选|方案|费用|成本|比较/.test(q)){if(nav===0)nav=1;await directIdentifier(isId(q)?q.toUpperCase():identifier[0],epoch);return}let d=await call('chat',{question:q,history,modelIndex});if(epoch!==chatEpoch||view!==viewEpoch)return;if(scoped&&(!active||d.results?.length!==1||d.results.some(x=>x.name!=='tms_'+active.k||x.data?.rows?.length!==1||x.data.total>1||x.data.pages>1||!norm(ref(active.r))||x.data.rows.some(r=>norm(ref(r))!==norm(ref(active.r)))))){chats.push(['提示','未得到当前单据的可核实结果，已保留原详情。']);return}if(!scoped){if(nav!==0)syncResults(d.results,view,epoch)}else if(d.results.length===1&&d.results[0].data.rows.length===1){const fresh=d.results[0].data.rows[0],source=data[active.k],index=source?.rows.indexOf(active.r);if(index>=0){source.rows[index]=fresh;active.r=fresh;active.time=d.results[0].data.queriedAt;active.check=null;if(active.k==='4pl')checkPeer(active)}}const hit=(d.results||[]).find(x=>x.data?.rows?.length);let reply=d.answer||'查询完成，请查看右侧业务信息。';const returned=Array.isArray(d.results)?d.results:[],failed=returned.some(x=>x.error||!Array.isArray(x.data?.rows)),claimsEmpty=/未(?:查到|查询到|找到)|无匹配|没有(?:匹配|找到)|零条|0\s*条/.test(reply);if(hit&&claimsEmpty)reply='已返回业务记录，请查看右侧查询结果。'+(hit.data.rows.length===1?'\n'+deterministicSummary(hit.data.rows[0]):'');if(failed&&!hit)reply='部分或全部业务查询失败，暂不能判断是否存在匹配记录。请检查右侧查询状态后重试。';else if(failed&&hit)reply+='\n另有部分来源查询失败，不能视为无记录。';else if(!returned.length&&claimsEmpty)reply='本次没有执行实时业务查询，无法确认是否存在匹配记录。请补充查询条件后重试。';if(!nav)reply=reply.replace('请查看右侧查询结果。','').replace('详情已同步至右侧。','').replace('请检查右侧查询状态后重试。','请核对授权后重试。')
+ chats.push(['AI',reply])}
  catch(e){if(epoch===chatEpoch&&view===viewEpoch)chats.push(['连接提示',e.message])}
  finally{if(epoch===chatEpoch){busy=false;draw()}}
 }
-function ask(){if(chosen==='ai'&&!unsupportedScene(quick)){
- const m=quick.trim().match(/^(?:请|帮我|查询|查一下|查看|打开|看看|我想查|我的|全部|最近|所有|一下|\s)*(订舱协同|订舱需求|发起订舱|订舱单(?:列表|号|有多少票)?|订舱列表)?[ ：:]*(BK[0-9A-Z-]{4,40})?[?？。]?$/i)
- if(m&&(m[1]||m[2])){quick='';return enterBooking(m[2]?.toUpperCase()||'',m[1]==='订舱需求'?'requests':m[1]==='发起订舱'?'draft':'orders')}
- }if(chosen==='ai')return converse();let q=quick.trim().toUpperCase();if(!q){chatNotice='请输入查询条件';draw();return}chatNotice='';const unsupported=unsupportedScene(q);if(unsupported){quick='';chats.push(['我',q],['提示',unavailableAnswer(unsupported).answer]);openBlocked(unsupported);return}blockedScene='';if(chosen==='schedule'){let codes=q.match(/\b[A-Z]{2}[A-Z0-9]{3}\b/g)||[];Object.assign(args.schedule,{pol:codes[0]||'',pod:codes[1]||'',etd:q.match(/\d{4}-\d\d-\d\d/)?.[0]||today()});if(codes.length>=2)quick='';switchTo('schedule');if(codes.length>=2)lookup();else{queryHint.schedule='请在右侧补充起运港和目的港';draw()}return}
+function ask(){if(chosen==='ai')return converse();let q=quick.trim().toUpperCase();if(!q){chatNotice='请输入查询条件';draw();return}chatNotice='';const unsupported=unsupportedScene(q);if(unsupported){quick='';chats.push(['我',q],['提示',unavailableAnswer(unsupported).answer]);openBlocked(unsupported);return}blockedScene='';if(chosen==='schedule'){let codes=q.match(/\b[A-Z]{2}[A-Z0-9]{3}\b/g)||[];Object.assign(args.schedule,{pol:codes[0]||'',pod:codes[1]||'',etd:q.match(/\d{4}-\d\d-\d\d/)?.[0]||today()});if(codes.length>=2)quick='';switchTo('schedule');if(codes.length>=2)lookup();else{queryHint.schedule='请在右侧补充起运港和目的港';draw()}return}
  type=chosen==='4pl'?'4pl':'sky';args[type].number=q;if(type==='sky')args.sky.kind=chosen==='box'?'CONTAINER':chosen==='booking'?'BOOKING':'MASTER_BILL';nav=1;quick='';lookup()}
 function form(){return `<form class="inputs" onsubmit="event.preventDefault();lookup()">${type==='schedule'?field('起运港','pol','args[type]','text','五字码')+field('目的港','pod','args[type]','text','五字码')+field('开船日起四周','etd','args[type]','date')+field('船公司','carrier','args[type]','text','SCAC 可选')+'<label>运输方式'+select({all:'全部',direct:'直达',transit:'中转'},'args.schedule.mode=this.value',args.schedule.mode)+'</label>':(type==='sky'?'<label>单号类型'+select({MASTER_BILL:'主提单号',CONTAINER:'箱号',BOOKING:'订舱号'},'args.sky.kind=this.value;queryHint.sky=\'\';draw()',args.sky.kind)+'</label>':'')+field(type==='sky'?({MASTER_BILL:'主提单号',CONTAINER:'箱号',BOOKING:'订舱号'}[args.sky.kind]):'运单号','number','args[type]','text','留空查全部')}<button class="go" ${loading[type]?'disabled':''}>查询</button></form>${queryHint[type]?'<p class="field-error" role="status">'+esc(queryHint[type])+'</p>':''}`}
 function friendlyError(e){return String(e||'').replace(/请补充 pol/g,'请填写起运港').replace(/请补充 pod/g,'请填写目的港').replace(/请补充 etd/g,'请填写开船日期')}
@@ -421,7 +464,7 @@ function dashboard(){
  const due=tasks.filter(t=>!t.done), rows=businessRows().filter(x=>x.k!=='schedule').sort((a,b)=>Number(risk(b.r))-Number(risk(a.r))), riskRows=rows.filter(x=>risk(x.r));
  const connected=['4pl','sky'].filter(k=>data[k]).length
  return `<div class="hello">${skyArt()}<div class="date6">${today()}　·　国际海空 TMS</div><h1>今天有哪些运输任务？</h1><p>${connected?'<b>'+esc(String(rows.length))+' 条</b> 当前已加载业务 · '+riskRows.length+' 条已识别异常 · '+(errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进':due.length+' 项待跟进'):'业务连接尚未就绪，连接后查看运输任务、履约进度与风险。'}</p></div>
- <div class="ask6">${composerV9()}<div class="pills">${B('4pl','海运履约','ship')+B('book','订舱协同','doc')+B('air','空运分批','air')+B('schedule','船期比选','cal')+B('import','进口放行','doc')}</div></div>
+ <div class="ask6">${homeTalk()}${composerV9()}<div class="pills">${B('4pl','海运履约','ship')+B('book','订舱协同','doc')+B('air','空运分批','air')+B('schedule','船期比选','cal')+B('import','进口放行','doc')}</div></div>
  <div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${refreshWarnings()}${nodeNotice(rows.filter(x=>x.k==='4pl').map(x=>x.r))}${ledger(rows)}</section>
  <section class="block6 next6"><div class="bar"><div class="row">${star(22)}<h2>优先行动</h2></div>${btn('全部跟进','move(3)')}</div>${riskRows.slice(0,4).map(({r,k,j})=>`<div class="urgent"><div class="bar"><b>${val(visibleStatus(r))}</b><small class="orange">需处理</small></div><small>${val(ref(r))}</small><p>${advice(r)}</p>${btn('核对异常',"openRow('"+k+"',"+j+",2)")}</div>`).join('')||(connected===2?'<div class="v9empty compact">当前已识别节点中暂无异常。</div>':'<div class="v9empty compact">'+ico('alert',23)+'<b>等待业务连接</b><small>数据尚未获取，不代表没有异常。</small><button type="button" data-a="info" class="link">连接智链</button></div>')}<h3>近期跟进</h3>${errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进…':due.slice(0,3).map(x=>'<p>'+val(x.ref)+' · '+val(x.due)+'</p>').join('')||'<small>暂无待检查事项</small>'}</section></div>`
 }
@@ -452,8 +495,8 @@ function center(){return `<section class="block6"><div class="bar"><h2>跟进中
 function draw(){
  let priorTalk=document.querySelector('.talk'),priorWork=document.querySelector('.v9work'),talkScroll=priorTalk?.scrollTop||0,workScroll=priorWork?.scrollTop||0,nearBottom=!priorTalk||priorTalk.scrollHeight-priorTalk.clientHeight-talkScroll<70;
  let focused=document.activeElement,idx=[...document.querySelectorAll('input,textarea')].indexOf(focused),pos=focused?.selectionStart
- $('#app').innerHTML=`<div class="shell ${!bookingMode&&(nav===1||nav===2)?'task-shell':''}"><header class="top6"><button class="wordmark" onclick="move(0)">${logo}<b>国际海空 <em>TMS</em></b></button><nav>${stages6.map((t,j)=>btn(t,'move('+j+')',nav===j?'chosen':'')).join('')}</nav><div class="tools"><span class="demo">UAT</span>${I('recent','历史任务','clock')+I('favorites','收藏','star')+I('theme','明暗','moon')+authButton()}</div></header>${!nav?'<main class="desk">'+dashboard()+'</main>':nav===3?'<main class="desk">'+centerV9()+'</main>':taskWorkspace()}</div>`
- let n=document.querySelectorAll('input,textarea')[idx];if(n&&focused.type===n.type){n.focus({preventScroll:true});if(pos!=null&&typeof n.setSelectionRange==='function')try{n.setSelectionRange(pos,pos)}catch{}}
+ $('#app').innerHTML=`<div class="shell ${!bookingMode&&(nav===1||nav===2)?'task-shell':''}"><header class="top6"><button class="wordmark" onclick="move(0)">${logo}<b>国际海空 <em>TMS</em></b></button><nav>${stages6.map((t,j)=>btn(t,'move('+j+')',nav===j?'chosen':'')).join('')}</nav><div class="tools"><span class="demo">UAT</span>${I('recent','历史任务','clock')+I('favorites','收藏','star')+I('theme','明暗','moon')+authButton()}</div></header>${bookingMode?bookingWorkspace():!nav?'<main class="desk">'+dashboard()+'</main>':nav===3?'<main class="desk">'+centerV9()+'</main>':taskWorkspace()}</div>`
+ const homeReplies=$('.home-replies');if(homeReplies)homeReplies.scrollTop=homeReplies.scrollHeight;let n=document.querySelectorAll('input,textarea')[idx];if(n&&focused.type===n.type){n.focus({preventScroll:true});if(pos!=null&&typeof n.setSelectionRange==='function')try{n.setSelectionRange(pos,pos)}catch{}}
  const talk=document.querySelector('.talk'),work=document.querySelector('.v9work');if(talk)talk.scrollTop=nearBottom?talk.scrollHeight:talkScroll;if(work)work.scrollTop=resetWork?0:workScroll;resetWork=false;
 }
 function refresh(){if(nav===0){args.sky={number:'',kind:'MASTER_BILL'};args['4pl']={number:''}}return Promise.all(['4pl','sky','tasks'].map(k=>query(k)))}
@@ -466,7 +509,7 @@ function authButton(){const saved=Object.values(authState.configured).some(Boole
 async function authCall(name,args={}){const r=await window.hostCall({name:'host_auth_'+name,arguments:args});if(r?.isError)throw Error(r.content?.[0]?.text||'授权操作失败');return r.structuredContent}
 async function loadAuth(){try{authState=await authCall('status');authPreview=!!authState.preview;draw()}catch{}}
 function authField(k){return '<label class="auth-field"><span>'+authSlots[k]+' <small>'+ (authState.configured[k]?'已保存':'未配置')+'</small></span><input id="key-'+k+'" type="password" autocomplete="off" spellcheck="false" placeholder="'+(authState.configured[k]?'留空保留现有授权':'输入 API Key')+'" '+(authPreview?'disabled':'')+'>'+ (authState.configured[k]?'<label class="auth-clear"><input type="checkbox" id="clear-'+k+'"> 清除此授权</label>':'')+'</label>'}
-function openAuth(){
+function openAuth(){if(bk.writing)return;
  const d=$('dialog');const configured=Object.values(authState.configured).some(Boolean)
  d.innerHTML='<div class="bar"><h2>连接智链</h2><span class="status">'+(configured?(data.sky||data['4pl']||data.schedule?'业务接口已响应':'授权已保存，待业务验证'):'未连接')+'</span></div><p class="sub">授权一次，在当前权限范围内查询运输业务。安装插件不需要 Git 授权。</p>'+(authPreview?'<p class="orange">视觉预览 · 不接受真实密钥，不执行授权操作。</p>':'')+'<form id="auth-form" onsubmit="event.preventDefault();submitAuth()">'+authField('JUSLINK_KEY')+'<small>默认授权用于未单独设置的数据源。</small>'+authField('JUSGO_KEY')+'<small>船期与订舱协同共用 JusGO 授权，已配置可留空。</small><details class="auth-details"><summary>高级授权设置</summary><p class="sub">仅在数据来源授权不同时设置，独立授权优先于默认授权。</p>'+['FOURPL_KEY','SKY_KEY'].map(authField).join('')+'</details><label class="auth-clear"><input id="auth-remember" type="checkbox" '+((authState.remember||!configured&&authState.rememberAvailable)?'checked':'')+' '+(!authState.rememberAvailable||authPreview?'disabled':'')+'> 在此设备记住授权'+(!authState.rememberAvailable?'（当前仅支持会话内保存）':'（系统钥匙串）')+'</label><p id="auth-error" class="orange" role="status"></p><div class="bar auth-footer">'+(configured?btn('断开连接','disconnectAuth()','link'):'<span></span>')+'<div class="row">'+btn('取消',"$('dialog').close()",'btn')+'<button class="primary" type="submit" '+(authPreview?'disabled':'')+'>保存并验证</button></div></div></form>'
  d.onclose=()=>{pendingBooking=null;d.querySelectorAll?.('input[type=password]').forEach(i=>i.value='')};d.innerHTML+='<div class="diagnostic-link">'+btn('运行自动诊断','openDiagnostic()','link')+'</div>';d.showModal()
@@ -494,9 +537,10 @@ function resetAuthorizedContext(){bk=freshBooking();pendingBooking=null;bookingS
  for(const k of Object.keys(progress))progress[k]++;
  authEpoch++;viewEpoch++;chatEpoch++;data={};active=null;tasks=[];chats=[];historyStart=0;busy=false;saving=false;loading={};errors={};queryHint={};chatNotice='';quick='';err='';draft={};backContext=null;recentKeys=[];favorites.clear();selectedOption=-1;editingFollow=false;ledgerFilter=0;trackFilter=0;args={sky:{number:'',kind:'MASTER_BILL'},'4pl':{number:''},schedule:{pol:'',pod:'',etd:today(),carrier:'',mode:'all'}};move(0)
 }
-async function submitAuth(){if(authBusy||authPreview)return;authBusy=true;const key={},clear=[];const err=$('#auth-error');try{for(const k of Object.keys(authSlots)){const i=$('#key-'+k);if(i?.value)key[k]=i.value.trim();if(i)i.value='';if($('#clear-'+k)?.checked)clear.push(k)}const a={keys:key,clear,remember:$('#auth-remember')?.checked===true};const next=pendingBooking
- if(next&&!['JUSGO_KEY','JUSLINK_KEY'].some(k=>!clear.includes(k)&&(key[k]||authState.configured[k]))){err.textContent='请填写 JusGO 或默认授权';return}
- authState=await authCall('update',a);if(next&&!hasJusgo()){err.textContent='请先填写 JusGO 或默认授权';return}$('dialog').close();resetAuthorizedContext();refresh();if(hasJusgo()&&(next||key.JUSGO_KEY))enterBooking(next?.number||'',next?.tab||'orders')}catch(e){err.textContent=e.message}finally{Object.keys(key).forEach(k=>delete key[k]);authBusy=false}}
+async function submitAuth(){if(authBusy||authPreview)return;authBusy=true;const key={},clear=[];const err=$('#auth-error');try{for(const k of Object.keys(authSlots)){const i=$('#key-'+k);if(i?.value)key[k]=i.value.trim();if(i)i.value='';if($('#clear-'+k)?.checked)clear.push(k)}const a={keys:key,clear,remember:$('#auth-remember')?.checked===true};const next=pendingBooking||(bookingMode&&bk.tab==='draft'?{tab:'draft'}:null)
+ const unauthDraft=next?.tab==='draft'&&!hasJusgo()?{...bk.request}:null
+  if(next&&!['JUSGO_KEY','JUSLINK_KEY'].some(k=>!clear.includes(k)&&(key[k]||authState.configured[k]))){err.textContent='请填写 JusGO 或默认授权';return}
+ authState=await authCall('update',a);if(next&&!hasJusgo()){err.textContent='请先填写 JusGO 或默认授权';return}$('dialog').close();resetAuthorizedContext();if(unauthDraft)bk.request=unauthDraft;refresh();if(hasJusgo()&&(next||key.JUSGO_KEY))enterBooking(next?.number||'',next?.tab||'orders')}catch(e){err.textContent=e.message}finally{Object.keys(key).forEach(k=>delete key[k]);authBusy=false}}
 async function disconnectAuth(){if(authBusy||authPreview)return;if(!confirm('断开连接并清除此插件的已保存授权？'))return;authBusy=true;try{authState=await authCall('disconnect');$('dialog').close();resetAuthorizedContext()}catch(e){$('#auth-error').textContent=e.message}finally{authBusy=false}}
 
 let ledgerFilter=0,trackFilter=0,chatCollapsed=false,recentKeys=[],favorites=new Set(),selectedOption=-1,backContext=null
@@ -525,16 +569,18 @@ const freshBooking=()=>({tab:'orders',filter:'',kind:'requirementNo',request:{co
 let bk=freshBooking()
 function hasJusgo(){return !!(authState.configured?.JUSGO_KEY||authState.configured?.JUSLINK_KEY)}
 function enterBooking(number='',tab='orders'){
+ if(bk.writing){bookingMode=true;nav=0;draw();return}
  if(tab!=='draft'&&!hasJusgo()){
   pendingBooking={number,tab};openAuth();$('#key-JUSGO_KEY')?.focus();return
  }
  if(busy){busy=false;chatEpoch++}
- active=null;blockedScene='';backContext=null;editingFollow=false;nav=1;viewEpoch++;bookingMode=true
- bk.tab=tab;bk.filter=number;if(tab==='requests')bk.kind=number?'bookingOrderNo':'requirementNo';bk.row=null;bk.plan=false;bk.result=null;bk.error='';bk.wait=false;err=''
+ active=null;blockedScene='';backContext=null;editingFollow=false;nav=0;viewEpoch++;bookingMode=true
+ bk.review=null;bk.tab=tab;bk.filter=number;if(tab==='requests')bk.kind=number?'bookingOrderNo':'requirementNo';bk.row=null;bk.plan=false;bk.result=null;bk.error='';bk.wait=false;err=''
  bookingSeq++;resetWork=true;draw();scrollTo(0,0)
  if(tab==='orders'||tab==='requests')return readBooking(0,true)
 }
 function bookingFromActive(){
+ if(bk.writing||bk.receipt||Object.values(bk.request).some(Boolean)&&!confirm('已有未保存的订舱信息，确认用当前单据重新填写？')){if(bk.receipt)return enterBooking('','draft');return}
  const {r,k}=active
  bk=freshBooking()
  Object.assign(bk.request,{pol:r.polCode||r.originStandardCode||'',pod:r.podCode||r.destinationStandardCode||'',date:dayText(r.etd||r.requiredTimeOfDeparture)})
@@ -571,12 +617,12 @@ function readBooking(page=0,check=false){
   return {result:await call('orders',{number:bk.query,page})}
  })
 }
-const bookTitles={orderNumber:'订舱单号',requirementNo:'需求编号',shipperName:'货主',forwarderName:'货代',processingStatus:'处理状态',status:'状态',subStatus:'子状态',receiptType:'回执类型',responseTime:'回复时间',quoteStatus:'报价状态',acceptStatus:'接单状态',carrierName:'船公司',vesselName:'船名',voyageNumber:'航次',carrierBookingNo:'船司订舱号',soNumber:'放舱号',polName:'起运港',podName:'目的港',etd:'预计离港',eta:'预计到港',cargoType:'货物类型',quantity:'数量',lastUpdateTime:'更新时间',expiryTime:'有效期至'}
+const bookTitles={cargoReadyDate:'货好时间',cargoDescription:'货物信息',boxes:'箱型箱量',designatedCarrier:'指定船司',orderNumber:'订舱单号',requirementNo:'需求编号',shipperName:'货主',forwarderName:'货代',processingStatus:'处理状态',status:'状态',subStatus:'子状态',receiptType:'回执类型',responseTime:'回复时间',quoteStatus:'报价状态',acceptStatus:'接单状态',carrierName:'船公司',vesselName:'船名',voyageNumber:'航次',carrierBookingNo:'船司订舱号',soNumber:'放舱号',polName:'起运港',podName:'目的港',etd:'预计离港',eta:'预计到港',cargoType:'货物类型',quantity:'数量',lastUpdateTime:'更新时间',expiryTime:'有效期至'}
 function bookFacts(r){
  const facts=Object.entries(bookTitles).filter(([key])=>['string','number'].includes(typeof r?.[key])&&r[key]!=='')
  return facts.length?'<div class="facts">'+facts.map(([key,title])=>'<div><small>'+title+'</small><br><b>'+val(r[key])+'</b></div>').join('')+'</div>':'<p>记录已返回，暂无可展示的业务字段。</p>'
 }
-function bookDetail(i,op=''){
+function bookDetail(i,op=''){invalidateReview();
  const row=bk.result.rows[i]
  bk.row=row;bk.index=i;bk.plan=false;bk.extra=null;bk.error='';err='';resetWork=true
  if(!op){bookingSeq++;bk.wait=false;draw();return}
@@ -584,7 +630,7 @@ function bookDetail(i,op=''){
  const input=op==='listReceipts'?{path:{bookingOrderId:id}}:op==='getBookingResult'?{query:{bookingOrderId:id}}:op==='bookingOrderRequirements'?{query:{bookingOrderNo:row.orderNumber}}:{path:{id}}
  return bookRun(async()=>({extra:await call('booking',{operation:op,input:JSON.stringify(input)})}))
 }
-function bookPlan(hours){
+function bookPlan(hours){invalidateReview();
  bk.plan=true;err=''
  draft={ref:bk.row.orderNumber,who:'货主',what:hours===24?'核实货代是否回复，未回复时准备首次跟进邮件':'二次跟进货代，仍无回复时由货主决定是否更换供应商',when:new Date(Date.now()+(8+hours)*3600000).toISOString().slice(0,16)}
  draw()
@@ -592,7 +638,8 @@ function bookPlan(hours){
 function bookRow(){
  const r=bk.row,x=bk.extra,req=!!r.requirementNo&&!r.orderNumber
  const links=req?[['detail_1','需求详情'],['getBookingOrder','查询关联订舱单']]:[['getBookingOrder_1','订舱详情'],['listReceipts','货代回执'],['progress','订舱进度'],['getBookingResult','订舱结果'],['bookingOrderRequirements','关联需求']]
- return '<section class="box"><div class="bar"><h3>'+val(r.orderNumber||r.requirementNo)+'</h3>'+btn('返回列表','bookingSeq++;bk.row=null;bk.wait=false;bk.error=err=\'\';draw()')+'</div>'+bookFacts(r)+'<div class="pills">'+links.map(([op,t])=>btn(t,"bookDetail(bk.index,'"+op+"')",'btn')).join('')+'</div></section>'+
+ return '<section class="box"><div class="bar"><h3>'+val(r.orderNumber||r.requirementNo)+'</h3>'+btn('返回列表','bookingSeq++;bk.row=null;bk.wait=false;bk.review=null;bk.error=err=\'\';draw()')+'</div>'+bookFacts(r)+'<div class="pills">'+links.map(([op,t])=>btn(t,"bookDetail(bk.index,'"+op+"')",'btn')).join('')+'</div></section>'+
+ (r.status==='DRAFT'&&r.orderNumber?'<div class="booking-actions">'+btn('核对提交信息',"reviewBooking('submit')",'primary')+'</div>'+reviewCard():'')+
  (x?'<section class="box"><h3>'+val(x.title)+'</h3>'+(x.rows.length?x.rows.map(bookFacts).join(''):'<p>当前查询未返回记录。</p>')+'</section>':'')+
  (!r.orderNumber?'':'<section class="box"><div class="bar"><h3>邮件跟进</h3><div class="pills">'+btn('24 小时提醒','bookPlan(24)','btn')+btn('48 小时跟进','bookPlan(48)','btn')+'</div></div><small>按当前时间预填，请根据实际发信时间核对。仅保存到本机跟进中心。</small>'+
  (bk.plan?'<div class="inputs">'+field('负责人','who','draft')+field('检查时间 · 北京时间','when','draft','datetime-local')+field('跟进事项','what','draft')+btn(saving?'保存中…':'确认保存','saveTask()','primary')+'</div><p class="orange">'+esc(err)+'</p>':'')+'</section>')
@@ -611,12 +658,12 @@ function bookList(){
 function bookPage(dir){bk.filter=bk.query;bk.kind=bk.queryKind;return readBooking(bk.result.page+dir)}
 const requestLabels={company:'货主公司',pol:'起运港五字码',pod:'目的港五字码',date:'预计出货日期',cargo:'货物信息',boxes:'箱型箱量'}
 function changeRequest(k,v){
- bk.request[k]=v;bk.mail=''
+ bk.request[k]=v;bk.mail='';invalidateReview()
  if(['pol','pod','date'].includes(k)){bookingSeq++;bk.wait=false;bk.selected=null;bk.sailings=null}
  document.querySelector('#book-preview')?.replaceChildren()
  if(['pol','pod','date'].includes(k))document.querySelector('#book-sailings')?.replaceChildren()
 }
-function matchSailing(){
+function matchSailing(){invalidateReview();
  const {pol,pod,date}=bk.request
  const center=Date.parse(date)
  if(!Number.isFinite(center)||!pol||!pod){bk.error='请填写港口和出货日期';draw();return}
@@ -647,23 +694,105 @@ function previewBooking(){
  bk.mail=['订舱委托 · '+a.company+' · '+a.pol+' → '+a.pod,'您好，请协助确认以下海运出口订舱需求。','预计出货 '+a.date+'，货物 '+a.cargo+'，箱型箱量 '+a.boxes+'。','意向船期 '+[r.scac,r.vessel,r.voyage,dayText(r.etd)].filter(Boolean).join(' ')+'。','请回复舱位、报价、截港时间和订舱结果，谢谢。'].join('\n')
  draw()
 }
+function invalidateReview(){
+ bk.review=null;bk.error='';bk.reviewId=(bk.reviewId||0)+1
+ $('#booking-review')?.replaceChildren()
+}
+function newBooking(){
+ if(bk.writing||(!bk.receipt&&Object.values(bk.request).some(Boolean)&&!confirm('清空当前未保存的订舱信息？')))return
+ bk=freshBooking();enterBooking('','draft')
+}
+function askBookingAuth(){
+ pendingBooking={number:'',tab:'draft'};openAuth()
+}
+async function findAgent(){
+ const keyword=(bk.keyword||'').trim()
+ if(!hasJusgo())return askBookingAuth()
+ invalidateReview();bk.agent=null;bk.agents=[]
+ return bookRun(async()=>{
+  const d=await call('booking',{operation:'searchForwarderCompanies',input:JSON.stringify({body:{companyType:'FORWARDER',collaborationMode:'EMAIL_COLLABORATION',...keyword&&{keyword}}})})
+  return {agents:d.rows.filter(f=>f.id&&f.companyName&&f.email&&f.collaborationMode==='EMAIL_COLLABORATION')}
+ })
+}
+function pickAgent(i){invalidateReview();bk.agent=bk.agents[i];bk.agents=null;draw()}
+function writePanel(){
+ const f=bk.agent
+ return (authState.bookingWrite===false?'<p class="orange">DSH 尚未启用订舱写入。当前可填写、比选和预览，无法保存到 JusGO。</p>':'')+'<section class="box"><div class="bar"><h3>委托货代</h3><small>在此提交邮件委托需先选货代。略过此项只建草稿。</small></div>'+
+ (f?'<div class="bar"><p>'+val(f.companyName)+' · '+val(f.email)+'</p>'+btn('重新选择','invalidateReview();bk.agent=null;draw()')+'</div>':
+ '<form class="inputs" onsubmit="event.preventDefault();findAgent()"><label>货代名称或邮箱<input maxlength="100" value="'+esc(bk.keyword||'')+'" oninput="bk.keyword=this.value" placeholder="输入关键词查找邮件货代"></label><button class="btn">查找货代</button></form>'+
+ (bk.agents?.length===0?'<p>未查到具备邮件地址的协同货代，请更换关键词。</p>':(bk.agents||[]).map((x,i)=>'<div class="entry"><div><b>'+val(x.companyName)+'</b><br><small>'+val(x.email)+'</small></div>'+btn('选用','pickAgent('+i+')')+'</div>').join('')))+
+ '<div class="booking-actions">'+(hasJusgo()?btn('核对并创建草稿',"reviewBooking('create')",'primary'):btn('连接 JusGO 后创建草稿','askBookingAuth()','primary'))+'<small>海运整箱 · 箱型箱量示例 2×40HQ，1×20GP。创建草稿不会直接提交。</small></div></section>'+reviewCard()
+}
+async function panelBooking(which,args){
+ const out=await window.hostCall({name:'host_booking_'+which,arguments:args})
+ if(out?.isError)throw Error(out.content?.[0]?.text||'操作未完成')
+ if(!out?.structuredContent)throw Error('未取得有效回执')
+ return out.structuredContent
+}
+async function reviewBooking(action){
+ if(bk.writing||bk.wait)return
+ invalidateReview()
+ const state=bk,version=bk.reviewId
+ const row=bk.row||bk.receipt
+ const input=action==='create'?{action,request:{...bk.request},sailing:bk.selected,forwarderId:bk.agent?.id}:{action,id:row.id,number:row.orderNumber||row.number}
+ await bookRun(async()=>{
+  const review=await panelBooking('review',input)
+  if(bk!==state||version!==bk.reviewId)return {}
+  return {review}
+ })
+ $('#booking-review')?.scrollIntoView?.({block:'nearest'})
+}
+function reviewCard(){
+ const v=bk.review
+ if(!v)return '<div id="booking-review"></div>'
+ const r=v.review,create=v.action==='create'
+ return '<section id="booking-review" class="box review-card"><h3>'+(create?'确认创建订舱草稿':'确认提交订舱单')+' · JusGO UAT</h3>'+
+ bookFacts(r)+'<p>货代主邮箱　'+val(r.emailToForwarder)+'　·　无抄送，无附件</p>'+
+ (create?'<p>已核对同航线 '+val(r.checked)+' / '+val(r.total)+' 票。'+(r.similar?.length?'同货主候选单号 '+r.similar.map(val).join('、')+'，请确认本票未重复。':'请确认尚未从订舱需求转单。')+'</p>':'<p class="orange">提交将改变草稿状态，可能触发 JusGO 向上述货代发送正式委托。请确认收件人和委托内容，无需另发邮件。</p>')+
+ '<p>请核对当前 JusGO 账户的租户与组织。无新增费用项，运价待确认。</p>'+
+ (!v.enabled?'<p class="orange">当前 DSH 仅允许预览，尚未写入。需由管理员在 DSH 启动环境设置 JUSGO_BOOKING_ALLOW_WRITE=1 并重启，沿用原 JusGO 授权。</p>':'')+
+ '<div class="booking-actions">'+btn('取消','invalidateReview();draw()','btn')+(v.enabled&&v.ticket?btn(create?'确认创建草稿':'确认提交并允许通知货代','commitBooking()','primary'):'')+'</div></section>'
+}
+async function commitBooking(){
+ const state=bk,v=bk.review
+ if(!v?.ticket||!v.enabled||bk.writing||bk.wait)return
+ const epoch=authEpoch
+ bk.writing=true;bk.error='';bk.review=null;bookingSeq++;draw()
+ try{
+  const result=await panelBooking('commit',{action:v.action,ticket:v.ticket,confirm:true})
+  if(state!==bk||epoch!==authEpoch)return
+  bk.receipt=result;bk.row=null;bk.tab='draft';bk.result=null
+ }catch(e){
+  if(state!==bk||epoch!==authEpoch)return
+  if(/^(请|UAT 未接受|未配置)/.test(e.message))bk.error=e.message
+  else{bk.receipt={message:'未取得确认回执，请查单及操作日志，勿重复提交。'};bk.row=null;bk.tab='draft'}
+ }finally{state.writing=false;if(state===bk)draw()}
+}
+function receiptCard(){
+ const r=bk.receipt
+ return '<section class="box"><h3>'+val(r.message)+'</h3><div class="facts"><div>订舱单号<br><b>'+val(r.number)+'</b></div><div>当前状态<br><b>'+val(r.status)+'</b></div><div>记录 ID<br>'+val(r.id)+'</div></div><div class="booking-actions">'+
+ (r.action==='create'&&r.verified?btn('核对提交信息',"reviewBooking('submit')",'primary'):'')+btn('查询订舱单',"enterBooking(bk.receipt.number||'')",'btn')+btn('新建另一票','newBooking()')+'</div></section>'+reviewCard()
+}
+
 function bookDraft(){
  const r=bk.request,s=bk.selected
- return '<section class="box"><div class="bar"><h3>海运出口需求</h3><small>仅保留在本次会话</small></div>'+
+ if(bk.receipt)return receiptCard()
+ return (bk.prompt?'<div class="box"><small>我 · '+esc(bk.prompt)+'</small><p>'+esc(bk.intro)+'</p></div>':'')+'<section class="box"><div class="bar"><h3>海运出口需求</h3><small>未写入 JusGO</small>'+btn('清空重填','newBooking()')+'</div>'+
  (bk.source?'<p>条件来自 '+val(bk.source)+'，未关联跨系统运单。</p>':'')+
  '<form class="inputs" onsubmit="event.preventDefault();matchSailing()">'+Object.entries(requestLabels).map(([k,t])=>'<label>'+t+'<input type="'+(k==='date'?'date':'text')+'" maxlength="160" value="'+esc(r[k])+'" oninput="changeRequest(\''+k+'\',this.value)"></label>').join('')+'<button class="primary">查询前后 7 天船期</button></form></section>'+
  '<div id="book-sailings">'+(bk.sailings?'<section class="box"><h3>船期比选 · '+bk.sailings.length+' 个方案</h3><small>按出货日期接近度、直达和航程天数排序，成本待询价。'+(bk.partial?'仅覆盖已读取页面。':'')+'</small>'+
- bk.sailings.map((x,i)=>'<div class="entry"><div><b>'+val(x.vessel)+'　'+val(x.voyage)+'</b><br><small>'+val(x.scac)+' · '+val(dayText(x.etd))+' → '+val(dayText(x.eta))+' · '+({'0':'直达','1':'中转'}[x.isTransit]||'待确认')+'</small></div>'+btn(s===x?'已选':'选择','bk.selected=bk.sailings['+i+'];bk.mail=\'\';bk.error=\'\';draw()',s===x?'primary':'btn')+'</div>').join('')+'</section>':'')+
+ bk.sailings.map((x,i)=>'<div class="entry"><div><b>'+val(x.vessel)+'　'+val(x.voyage)+'</b><br><small>'+val(x.scac)+' · '+val(dayText(x.etd))+' → '+val(dayText(x.eta))+' · '+({'0':'直达','1':'中转'}[x.isTransit]||'待确认')+'</small></div>'+btn(s===x?'已选':'选择','invalidateReview();bk.selected=bk.sailings['+i+'];bk.mail=\'\';bk.error=\'\';draw()',s===x?'primary':'btn')+'</div>').join('')+'</section>':'')+
  (s?'<section class="box"><div class="bar"><b>'+val(s.vessel)+' · '+val(s.voyage)+'</b>'+btn('预览订舱邮件','previewBooking()','primary')+'</div></section>':'')+'</div>'+
- '<div id="book-preview">'+(bk.mail?'<section class="box"><h3>邮件草稿 · 未发送</h3><p style="white-space:pre-wrap">'+esc(bk.mail)+'</p><small>请核对货代和收件人。本版未开放发送及订舱提交。</small></section>':'')+'</div>'
+ writePanel()+'<div id="book-preview">'+(bk.mail?'<section class="box"><h3>邮件草稿 · 未发送</h3><p style="white-space:pre-wrap">'+esc(bk.mail)+'</p><small>正文仅供参考。正式提交按 JusGO 业务规则处理，发信以实际回执为准。</small></section>':'')+'</div>'
 }
 function bookingWorkspace(){
- return '<main class="desk booking-v9"><div class="bar"><h1>订舱协同</h1><div class="pills">'+btn('JusGO 授权','openAuth()','btn')+btn('返回工作台','move(0)')+'</div></div><div class="nav ledger-tabs">'+Object.entries({orders:'订舱单',requests:'订舱需求',draft:'发起订舱'}).map(([k,t])=>btn(t,"enterBooking('','"+k+"')",bk.tab===k?'active':'')).join('')+'</div>'+
+ if(bk.writing)return '<main class="desk booking-v9"><section class="box" role="status">正在等待 JusGO 回执并回查订舱单，请勿重复提交。</section></main>'
+ return '<main class="desk booking-v9"><div class="bar"><h1>订舱协同</h1><div class="pills">'+btn('JusGO 授权','openAuth()','btn')+btn('返回工作台','move(0)')+'</div></div><div class="nav ledger-tabs">'+Object.entries({orders:'订舱单',requests:'订舱需求',draft:'发起订舱'}).map(([k,t])=>btn(t,"enterBooking('','"+k+"')",bk.tab===k?'chosen':'')).join('')+'</div>'+
  (bk.row?bookRow():bk.tab==='draft'?bookDraft():bookList())+
  (bk.wait?'<p role="status">正在查询…</p>':'')+(bk.error?'<p role="alert" class="orange">'+esc(bk.error)+'</p>':'')+'</main>'
 }
 
-function taskWorkspace(){if(bookingMode)return bookingWorkspace();return `<div class="history task-history"><div class="row">${['4pl','sky','schedule'].map(k=>btn(keyNames[k],"switchTo('"+k+"')",!blockedScene&&type===k?'active':'')).join('')}</div><div class="grow"></div>${backContext?btn('返回原业务','returnContext()','link'):''}${btn(chatCollapsed?'展开对话':'收起对话','chatCollapsed=!chatCollapsed;draw()','link')}</div><div class="split v9split ${chatCollapsed?'collapsed':''}"><section class="chat task-chat" ${chatCollapsed?'hidden':''}><div class="bar"><h3>任务对话</h3>${btn('新对话','resetChat()')}</div><div class="talk">${active&&active.k!=='schedule'?'<div class="context-note">当前单据 · '+val(ref(active.r))+'<small>'+val(visibleStatus(active.r))+'</small></div>':''}${chats.length?chats.slice(-12).map(([who,msg,src])=>`<div class="conversation ${who==='我'?'mine':''}"><small>${esc(who)}</small>${who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>'}</div>`).join(''):'<div class="v9empty compact">'+ico('chat',24)+'<b>从当前业务开始</b><small>询问运输节点、预计到达时间、船期或异常影响。</small></div>'}${busy?'<div class="conversation pending-chat" role="status">正在查询并整理…</div>':''}</div>${composerV9()}</section><section class="work v9work"><div class="canvas"><div class="bar workspace-title"><div><small>${nav===2?'异常决策':'履约追踪'}</small><h2>${blockedScene?sceneNames[blockedScene]:active?val(ref(active.r)):keyNames[type]}</h2></div>${blockedScene?btn('返回工作台','move(0)'):active?btn('返回业务列表','leaveDetail()'):btn('刷新', "manualQuery('"+type+"')")}</div>${blockedScene?blockedWorkspace():active?'<section class="box detail6">'+detail()+'</section>':`<section class="box"><div class="bar"><h3>业务查询</h3><small>UAT · 授权范围</small></div>${form()}</section><section class="box"><div class="bar"><h3>${nav===2?'异常记录':'查询结果'}</h3><small>${data[type]?'实时查询结果':'未获取数据'}</small></div>${list(type)}</section>`}</div></section></div>`}
+function taskWorkspace(){return `<div class="history task-history"><div class="row">${['4pl','sky','schedule'].map(k=>btn(keyNames[k],"switchTo('"+k+"')",!blockedScene&&type===k?'active':'')).join('')}</div><div class="grow"></div>${backContext?btn('返回原业务','returnContext()','link'):''}${btn(chatCollapsed?'展开对话':'收起对话','chatCollapsed=!chatCollapsed;draw()','link')}</div><div class="split v9split ${chatCollapsed?'collapsed':''}"><section class="chat task-chat" ${chatCollapsed?'hidden':''}><div class="bar"><h3>任务对话</h3>${btn('新对话','resetChat()')}</div><div class="talk">${active&&active.k!=='schedule'?'<div class="context-note">当前单据 · '+val(ref(active.r))+'<small>'+val(visibleStatus(active.r))+'</small></div>':''}${chats.length?chats.slice(-12).map(([who,msg,src])=>`<div class="conversation ${who==='我'?'mine':''}"><small>${esc(who)}</small>${who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>'}</div>`).join(''):'<div class="v9empty compact">'+ico('chat',24)+'<b>从当前业务开始</b><small>询问运输节点、预计到达时间、船期或异常影响。</small></div>'}${busy?'<div class="conversation pending-chat" role="status">正在查询并整理…</div>':''}</div>${composerV9()}</section><section class="work v9work"><div class="canvas"><div class="bar workspace-title"><div><small>${nav===2?'异常决策':'履约追踪'}</small><h2>${blockedScene?sceneNames[blockedScene]:active?val(ref(active.r)):keyNames[type]}</h2></div>${blockedScene?btn('返回工作台','move(0)'):active?btn('返回业务列表','leaveDetail()'):btn('刷新', "manualQuery('"+type+"')")}</div>${blockedScene?blockedWorkspace():active?'<section class="box detail6">'+detail()+'</section>':`<section class="box"><div class="bar"><h3>业务查询</h3><small>UAT · 授权范围</small></div>${form()}</section><section class="box"><div class="bar"><h3>${nav===2?'异常记录':'查询结果'}</h3><small>${data[type]?'实时查询结果':'未获取数据'}</small></div>${list(type)}</section>`}</div></section></div>`}
 function centerV9(){let filtered=tasks.filter(t=>trackFilter===0||trackFilter===1&&!t.done||trackFilter===2&&t.done);return `<div class="bar"><h1>跟进中心</h1><div class="row">${btn('刷新记录',"query('tasks')")}${btn('从异常添加跟进','active=null;move(2)','primary')}</div></div><p class="sub">北京时间 · 完成本次检查不会直接解除业务风险。</p><section class="block6 board6"><div class="nav ledger-tabs">${['全部','进行中','已完成'].map((t,j)=>btn(t,'trackFilter='+j+';draw()',trackFilter===j?'chosen':'')).join('')}</div><p class="orange">${esc(err||errors.tasks||'')}</p>${loading.tasks?'正在读取…':errors.tasks?btn('重新读取',"query('tasks')"):filtered.map(t=>`<article class="box follow-record"><div class="bar"><div><b>${val(t.ref)}</b><small>${val(t.who)} · ${val(t.due)}</small></div><span class="status ${t.done?'ok':''}">${t.done?'已检查':'待检查'}</span></div><p>${val(t.what)}</p>${t.events?.length?'<div class="follow-events">'+t.events.map(e=>'<div><small>'+val(e.at?new Date(e.at).getTime():null)+'</small><span>'+esc(({created:'已保存跟进计划',completed:'完成本次检查',reopened:'重新打开检查'})[e.kind]||'记录更新')+'</span></div>').join('')+'</div>':''}<div class="bar"><small>本机跟进 · 最近更新 ${val(t.updated?new Date(t.updated).getTime():null)}</small>${btn(t.done?'重新打开':'完成本次检查',"saveTask('"+t.id+"',"+!t.done+")",t.done?'btn':'primary')}</div></article>`).join('')||'<div class="v9empty">暂无跟进记录</div>'}</section>`}
 
 draw()
@@ -761,4 +890,16 @@ button.go:hover,button.primary:hover,button.send:hover{background:#153da9!import
 .booking-v9 .entry small{line-height:2}
 .booking-v9 #book-preview p{line-height:1.9}
 @media(max-width:620px){.booking-v9 h1{font-size:21px}.booking-v9 .box{padding:12px}.booking-v9 .facts>div{flex-basis:118px}}
+</style>
+
+<style>
+.home-talk{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px;overflow-wrap:anywhere}
+.home-replies{max-height:min(36vh,310px);overflow:auto}
+.home-talk .conversation{max-width:100%;margin:8px 0}
+.home-talk .conversation p{margin:4px 0;white-space:pre-wrap}
+.booking-v9 .review-card{border:1px solid var(--blue)}
+.booking-v9 .inputs input,.booking-v9 .inputs select{min-width:0;max-width:100%}
+.booking-v9 .booking-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.booking-v9 .booking-actions .primary{background:#214fd1;color:#fff;min-height:39px;font-size:14px;font-weight:600}
+.booking-v9 .booking-actions .primary:hover{background:#153da9}
 </style>

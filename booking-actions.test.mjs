@@ -1,0 +1,83 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {bookingActions,draftBody} from './booking-actions.mjs'
+import {booking} from './booking.mjs'
+const key='987654321012345678',agent='123456789012345678'
+const request={company:'QA',pol:'CNSHA',pod:'AUMEL',date:'2027-01-02',cargo:'QA cargo',boxes:'2×40HQ,20GP×1'}
+const create={action:'create',request,forwarderId:agent}
+const submit={action:'submit',id:key,number:'BK-QA'}
+function rig(t){
+ const s={enabled:true,account:'qa-fixture-only',time:1,writes:[],row:{id:key,status:'DRAFT',orderNumber:'BK-QA',forwarderId:agent,forwarderName:'Partner',emailToForwarder:'qa@example.invalid',shipperName:'QA',portOfLoading:'CNSHA',portOfDischarge:'AUMEL'}}
+ const api=bookingActions({getConfig:()=>({JUSGO_KEY:s.account}),allowed:()=>s.enabled,now:()=>s.time})
+ const ok=data=>Response.json({success:true,data})
+ t.mock.method(globalThis,'fetch',async (url,o)=>{
+  assert.equal(o.headers.Authorization,'Bearer '+s.account)
+  assert.equal(o.redirect,'error')
+  const path=new URL(url).pathname
+  if(path.endsWith('/forwarder-companies/detail/'+agent))return ok({id:agent,companyName:'Partner',email:s.email||'qa@example.invalid',collaborationMode:'EMAIL_COLLABORATION'})
+  if(path.endsWith('/booking-orders/search'))return ok({totalElements:0,content:[]})
+  if(path.endsWith('/booking-orders/'+key))return ok(s.row)
+  s.writes.push([path,o])
+  if(s.timeout)throw Error('lost')
+  if(path.endsWith('/create'))return new Response('{"success":true,"data":'+key+'}')
+  if(path.endsWith('/'+key+'/submit')){
+   if(!s.stale)s.row.status='BOOKING'
+   return ok(null)
+  }
+  throw Error('unknown route')
+ })
+ return Object.assign(s,{review:a=>api.run('host_booking_review',a),commit:({ticket,action},confirm=true)=>api.run('host_booking_commit',{ticket,action,confirm}),reset:api.reset})
+}
+test('two distinct confirmations and readbacks, preserving both 64-bit IDs',async t=>{
+ const s=rig(t),p=await s.review(create)
+ assert.equal(s.writes.length,0);assert.equal(p.review.emailToForwarder,'qa@example.invalid')
+ const result=await s.commit(p)
+ assert.equal(result.verified,true);assert.equal(result.id,key);assert.equal(result.status,'DRAFT')
+ assert.equal(s.writes.length,1);assert.match(s.writes[0][1].body,/"forwarderId":123456789012345678,/)
+ const body=JSON.parse(s.writes[0][1].body)
+ assert.equal(body.submit,false);assert.equal(body.quantity,3)
+ await assert.rejects(s.commit(p),/使用过/)
+ const second=await s.review(submit)
+ assert.equal(s.writes.length,1)
+ const final=await s.commit(second)
+ assert.equal(final.verified,true);assert.equal(final.status,'BOOKING');assert.match(final.message,/待核实/)
+ assert.equal(s.writes[1][0],'/api/ai-booking-collaboration/booking-orders/'+key+'/submit')
+ assert.equal(s.writes[1][1].body,undefined)
+})
+test('disabled host, no explicit confirmation, expired, revoked or changed credentials never write',async t=>{
+ const s=rig(t)
+ s.enabled=false
+ const preview=await s.review(create)
+ assert.equal(preview.ticket,undefined);await assert.rejects(s.commit(preview))
+ s.enabled=true
+ const v=await s.review(create)
+ await assert.rejects(s.commit(v,false));s.time+=310000;await assert.rejects(s.commit(v))
+ const changed=await s.review(create);s.account='another-fixture';await assert.rejects(s.commit(changed))
+ const gone=await s.review(create);s.reset();await assert.rejects(s.commit(gone))
+ assert.equal(s.writes.length,0)
+})
+test('changed recipients, changed draft or attachments stop submission',async t=>{
+ const s=rig(t)
+ const r=await s.review(submit)
+ s.row.quantity=42;await assert.rejects(s.commit(r))
+ const p=await s.review(submit);s.email='changed@example.invalid';await assert.rejects(s.commit(p))
+ s.row.attachments=[{}];await assert.rejects(s.review(submit))
+ assert.equal(s.writes.length,0)
+})
+test('uncertain create locks a duplicate, unchanged submit is not confirmed, no automatic retry',async t=>{
+ const s=rig(t);s.timeout=true
+ const p=await s.review(create),p2=await s.review(create)
+ const [a,b]=await Promise.allSettled([s.commit(p),s.commit(p2)])
+ assert.equal(a.value.verified,false);assert.equal(b.status,'rejected')
+ assert.equal(s.writes.length,1)
+ s.timeout=false;s.stale=true;assert.equal((await s.commit(await s.review(submit))).verified,false)
+ assert.equal(s.writes.length,2)
+})
+test('draft ignores injected submit and recipients; model interface stays preview-only',async t=>{
+ const s=rig(t)
+ assert.throws(()=>draftBody({...request,boxes:'0x40HQ'}))
+ const o=draftBody({...request,submit:true,emailCc:'test@example.invalid'})
+ assert.equal(o.submit,false);assert.equal(o.emailCc,undefined)
+ const p=await booking({operation:'createBookingOrder_1',input:JSON.stringify({body:{submit:true}})},{JUSGO_KEY:s.account})
+ assert.equal(p.sent,false);assert.equal(s.writes.length,0)
+})

@@ -121,3 +121,23 @@ test('booking response cannot repopulate data after a logout',async()=>{
  finish({structuredContent:{list:{rows:[{orderNumber:'BK-EXPIRED'}]}}});await pending
  assert.equal(exec('bk.result'),undefined);assert.doesNotMatch(app.innerHTML,/BK-EXPIRED/)
 })
+
+test('home booking conversation stays on workbench, never inherits a previously viewed shipment or calls the model',async()=>{
+ for(const text of ['可以创建订舱吗','请帮我订舱','我要订一票海运出口','新建订舱单','发起订舱','我想订舱，起运港 CNSHA，目的港 USLAX']){
+  const calls=[]
+  const {exec,app}=ui(async p=>{calls.push(p.name);return {structuredContent:{answer:'不支持',results:[]}}})
+  exec("data['4pl']={rows:[{shipmentNo:'QA-OLD'}]};openRow('4pl',0);move(0)")
+  await exec('quick='+JSON.stringify(text)+';ask()')
+  assert.equal(exec('nav'),0,text)
+  assert.equal(exec('active'),null)
+  assert.deepEqual(calls,[])
+  assert.match(app.innerHTML,/海运出口需求/)
+  assert.doesNotMatch(app.innerHTML,/QA-OLD|履约证据链|不支持/)
+ }
+})
+test('a generic message stays on home even if model attaches an unrelated single result with an invented identifier',async()=>{
+ const {exec,app}=ui(async()=>({structuredContent:{answer:'已收到问题',results:[{name:'tms_4pl',args:{number:'QA-IMPLICIT'},data:{rows:[{shipmentNo:'QA-IMPLICIT'}],total:1}}]}}))
+ await exec("quick='你好';ask()")
+ assert.equal(exec('nav'),0);assert.equal(exec('active'),null)
+ assert.match(app.innerHTML,/已收到问题/);assert.doesNotMatch(app.innerHTML,/QA-IMPLICIT|履约证据链/)
+})

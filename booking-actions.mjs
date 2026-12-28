@@ -1,0 +1,128 @@
+// Only the panel can request a review. No commit operation is exposed to the model.
+import {createHash,randomUUID} from 'node:crypto'
+import {booking} from './booking.mjs'
+const fail=m=>{throw Error(m)}
+const tokenOf=e=>e.JUSGO_KEY||e.JUSLINK_KEY
+const fingerprint=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
+const text=(s,max=160)=>typeof s==='string'&&s.trim().length<=max?s.trim():''
+const id=x=>/^[1-9]\d{0,18}$/.test(String(x))&&BigInt(x)<=9223372036854775807n?String(x):fail('请核对业务 ID')
+const detail=(env,key)=>booking({operation:'getBookingOrder_1',input:JSON.stringify({path:{id:key}})},env).then(x=>x.rows[0])
+function day(s){
+ if(!/^\d{4}-\d\d-\d\d$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s)fail('请核对日期')
+ return s+'T00:00:00+08:00'
+}
+function instant(v){
+ if(typeof v==='number'&&v>1e12&&Number.isFinite(new Date(v).getTime()))return new Date(v).toISOString()
+ if(typeof v==='string'&&v.length===10)return day(v)
+ if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/.test(v)||!Number.isFinite(Date.parse(v)))fail('请核对船期时间')
+ return v.replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(v)?'':'+08:00')
+}
+export function draftBody(request={},sailing){
+ const shipperName=text(request.company),cargoDescription=text(request.cargo)
+ const portOfLoading=text(request.pol).toUpperCase(),portOfDischarge=text(request.pod).toUpperCase()
+ if(!shipperName||!cargoDescription||!request.date||!request.boxes)fail('请补全货主、出货日期、货物和箱型箱量')
+ if(![portOfLoading,portOfDischarge].every(v=>/^[A-Z]{2}[A-Z0-9]{3}$/.test(v))||portOfLoading===portOfDischarge)fail('请填写两个不同的港口五字码')
+ const containers=text(request.boxes).toUpperCase().split(/[,，+、]/).map(part=>{
+  const pieces=part.trim().split(/\s*[X×*]\s*|\s+/)
+  if(/^\d+$/.test(pieces[0]))pieces.reverse()
+  if(pieces.length!==2||!/^(20|40|45)(GP|HC|HQ|RF|OT|FR)$/.test(pieces[0])||!/^\d{1,4}$/.test(pieces[1])||!Number(pieces[1]))fail('请按 2×40HQ 或 20GP×1 填写箱型箱量，多项用逗号分隔')
+  return {containerType:pieces[0],containerTypeCode:pieces[0],quantity:Number(pieces[1])}
+ })
+ const out={shipperName,portOfLoading,portOfDischarge,cargoDescription,cargoReadyDate:day(request.date),loadingType:'FCL',
+  containers,quantity:containers.reduce((n,x)=>n+x.quantity,0),submit:false}
+ if(sailing){
+  if(sailing.polCode!==portOfLoading||sailing.podCode!==portOfDischarge)fail('请重新选择与港口匹配的船期')
+  out.etd=instant(sailing.etd)
+  if(sailing.eta)out.eta=instant(sailing.eta)
+  for(const [k,v] of [['vesselName',sailing.vessel],['voyageNumber',sailing.voyage],['designatedCarrier',sailing.scac]])if(text(v))out[k]=text(v)
+ }
+ return out
+}
+async function forwarder(env,value){
+ const key=id(value)
+ const f=(await booking({operation:'getForwarderCompany',input:JSON.stringify({path:{id:key}})},env)).rows[0]
+ if(String(f?.id)!==key||!text(f.companyName)||!/^\S+@[^@\s;,]+\.[^@\s;,]+$/.test(f.email||'')||/[;,]/.test(f.email)||f.collaborationMode!=='EMAIL_COLLABORATION')fail('请核对货代的邮件协同方式和主邮箱')
+ return {forwarderId:key,forwarderName:f.companyName,emailToForwarder:f.email}
+}
+function singleRecipient(row){
+ const addr=row.emailToForwarder
+ return addr&&!row.emailCc&&!row.attachments?.length&&(row.forwarders||[]).every(f=>f.email===addr&&!f.ccEmails&&String(f.forwarderId)===String(row.forwarderId))
+}
+const draft=r=>r?.status==='DRAFT'&&(!r.subStatus||r.subStatus==='DRAFT')
+const summary=r=>Object.fromEntries(['orderNumber','status','shipperName','portOfLoading','portOfDischarge','cargoDescription','cargoReadyDate','etd','eta','vesselName','voyageNumber','designatedCarrier','quantity','forwarderName','emailToForwarder'].map(k=>[k,r[k]]).filter(([,x])=>x!=null))
+const describe=r=>({...summary(r),boxes:r.containers?.map(x=>(x.containerTypeCode||x.containerType)+' × '+x.quantity).join('，')})
+async function prepare(env,a){
+ if(a.action==='create'){
+  const body=draftBody(a.request,a.sailing)
+  if(a.forwarderId)Object.assign(body,await forwarder(env,a.forwarderId))
+  const {portOfLoading,portOfDischarge}=body
+  const d=await booking({operation:'searchBookingOrders',input:JSON.stringify({body:{portOfLoading,portOfDischarge},query:{sort:'createdTime,desc'}})},env)
+  const similar=d.rows.filter(r=>r.shipperName===body.shipperName&&r.portOfLoading===portOfLoading&&r.portOfDischarge===portOfDischarge)
+  return {action:a.action,body,review:{...describe(body),similar:similar.map(r=>r.orderNumber).filter(Boolean),checked:d.rows.length,total:d.total}}
+ }
+ if(a.action!=='submit')fail('请核对操作')
+ const key=id(a.id),row=await detail(env,key)
+ if(!draft(row)||String(row.id)!==key||!row.orderNumber||row.orderNumber!==a.number)fail('请重新查询，当前订舱单号或草稿状态已变化')
+ if(!singleRecipient(row)||!row.forwarderId)fail('请核对货代、主邮箱、抄送及附件，仅支持单一邮件货代且无附件的草稿')
+ const f=await forwarder(env,row.forwarderId)
+ if(f.emailToForwarder!==row.emailToForwarder||f.forwarderName!==row.forwarderName)fail('请核对货代最新邮箱和名称')
+ return {action:a.action,key,review:describe(row),revision:fingerprint(row)}
+}
+async function post(env,operation){
+ const create=operation.action==='create'
+ const path=create?'create':operation.key+'/submit'
+ // Serialize the already validated int64 as a JSON number without JS rounding.
+ const body=create?JSON.stringify(operation.body).replace(/"forwarderId":"(\d+)"/,'"forwarderId":$1'):undefined
+ const r=await fetch('https://uat.jusda.cloud/api/ai-booking-collaboration/booking-orders/'+path,{
+  method:'POST',headers:{Authorization:'Bearer '+tokenOf(env),clientId:'jus_go','Content-Type':'application/json','Accept-Language':'zh-CN',Accept:'application/json'},
+  redirect:'error',body,signal:AbortSignal.timeout(25000)})
+ if([400,401,403,404,405,422].includes(r.status))return {error:'UAT 未接受请求，HTTP '+r.status+'。请检查授权、接口版本和业务字段。'}
+ if(!r.ok)throw Error()
+ const o=JSON.parse((await r.text()).replace(/("data"\s*:\s*)(\d{16,})(?=\s*[,}])/,'$1"$2"'))
+ if(o.success===false)return {error:'UAT 未接受本次操作，请核对货主、货代及订舱字段。'}
+ if(o.success!==true)throw Error()
+ return {key:create?id(o.data):operation.key}
+}
+export function bookingActions({getConfig,allowed=()=>process.env.JUSGO_BOOKING_ALLOW_WRITE==='1',now=Date.now}){
+ const pending=new Map(),attempts=new Map()
+ function identity(env){return fingerprint(tokenOf(env)||'')}
+ function reset(){pending.clear()}
+ async function run(name,a={}){
+  const env=getConfig(),owner=identity(env)
+  if(!tokenOf(env))fail('未配置 JusGO 授权')
+  for(const [key,v] of pending)if(v.expires<=now())pending.delete(key)
+  if(name==='host_booking_review'){
+   const op=await prepare(env,a)
+   if(identity(getConfig())!==owner)fail('请在当前授权下重新核对')
+   const ticket=randomUUID(),enabled=allowed()
+   if(enabled){
+    if(pending.size>=50)pending.delete(pending.keys().next().value)
+    pending.set(ticket,{owner,op,input:structuredClone(a),expires:now()+300000})
+   }
+   return {enabled,action:op.action,review:op.review,...enabled&&{ticket}}
+  }
+  if(name!=='host_booking_commit'||a.confirm!==true||!allowed())fail('请先取得 DSH 写入授权并逐票确认')
+  const item=pending.get(a.ticket)
+  if(!item||item.owner!==owner||a.action!==item.op.action)fail('请重新核对当前草稿，确认已过期或使用过')
+  pending.delete(a.ticket)
+  const op=item.op,create=op.action==='create'
+  const lock=fingerprint([owner,op.action,create?op.body:op.key])
+  if(attempts.has(lock))fail('请先查单，当前操作已发起，禁止重复提交')
+  attempts.set(lock,'checking')
+  try{
+   const current=await prepare(env,item.input)
+   if(fingerprint(current)!==fingerprint(op)||owner!==identity(getConfig())||now()>=item.expires||!allowed())fail('请重新核对，授权、收件人、同航线记录或草稿状态已变化')
+  }catch(e){attempts.delete(lock);throw e}
+  attempts.set(lock,'attempted')
+  const response=await post(env,op).catch(()=>null)
+  if(response?.error){attempts.delete(lock);fail(response.error)}
+  const key=response?.key||op.key
+  const row=key?await detail(env,key).catch(()=>null):null
+  const verified=!!response&&String(row?.id)===key&&!!row?.orderNumber&&(create?
+   draft(row)&&['shipperName','portOfLoading','portOfDischarge'].every(k=>op.body[k]===row[k]):
+   op.review.orderNumber===row.orderNumber&&!!row.status&&row.status!=='DRAFT'&&row.subStatus!=='DRAFT'&&!/FAIL|CANCEL|REJECT|CLOSED|EXCEPTION/.test(row.status))
+  return {action:op.action,verified,id:key,number:String(row?.id)===key?row?.orderNumber:undefined,status:row?.status,
+   message:verified?(create?'已创建草稿，尚未提交':'提交请求已成功，已回查到状态变化。邮件送达及放舱待核实'):'执行结果待核实，请查看订舱单和操作日志，勿重复操作'}
+ }
+ return {run,reset}
+}

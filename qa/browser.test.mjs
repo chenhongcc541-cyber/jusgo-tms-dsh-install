@@ -22,6 +22,15 @@ async function newPanel(browser,width,height){
   const result=rows=>({structuredContent:{rows,total:rows.length,pages:1,page:0,queriedAt:new Date().toISOString()}})
   const init=async p=>{
    records.push({name:p.name,args:p.arguments})
+   if(p.name==='host_booking_review'){
+    const create=p.arguments.action==='create'
+    return {structuredContent:{enabled:true,ticket:'qa-ticket',action:p.arguments.action,review:{shipperName:'QA',orderNumber:create?undefined:'BK-QA',similar:[],checked:0,total:0,emailToForwarder:'qa@example.invalid'}}}
+   }
+   if(p.name==='host_booking_commit'){
+    const create=p.arguments.action==='create'
+    return {structuredContent:{verified:true,id:'42',number:'BK-QA',action:p.arguments.action,status:create?'DRAFT':'BOOKING',message:create?'已创建草稿，尚未提交':'提交请求已成功，等待回执'}}
+   }
+   if(p.name==='tms_booking'&&p.arguments.operation==='searchForwarderCompanies')return result([{id:'43',companyName:'QA agent',email:'qa@example.invalid',collaborationMode:'EMAIL_COLLABORATION'}])
    if(p.name==='host_verify')return {structuredContent:{version:'QA',platform:'synthetic',scope:'合成测试诊断',checks:[{name:'空运分批',status:'blocked',reason:'真实接口契约未核实'},{name:'DSH 当前模型',status:'pass',reason:'合成回执'}]}}
    if(p.name==='host_auth_status')return {structuredContent:{configured:{JUSLINK_KEY:true},remember:true,rememberAvailable:true}}
    if(p.name==='tms_sky')return result(!p.arguments.number||[f.track.masterBillNo,...f.track.boxes.map(b=>b.containerNo)].includes(p.arguments.number)?[f.track]:[])
@@ -246,6 +255,54 @@ test('workbench and detail separate the active node from historical alerts',asyn
    await job.getByRole('button',{name:'查看详情'}).click()
    assert.match(await page.locator('.detail6').innerText(),/历史预警/)
    assert.match(await page.locator('.detail6 .status').first().innerText(),/已还空/)
+   assert.deepEqual(errors,[])
+   await page.close()
+  }
+ }finally{await browser.close()}
+})
+
+test('booking conversation, no unsolicited tracking, two distinct approvals at desktop and narrow widths',async()=>{
+ const browser=await launch()
+ try{
+  for(const [width,height] of [[1440,900],[360,640]]){
+   const {page,errors}=await newPanel(browser,width,height)
+   const button=name=>page.getByRole('button',{name,exact:true})
+   const check=async()=>{
+    assert.equal(await page.locator('nav .chosen').innerText(),'智能工作台')
+    assert.equal(await page.locator('.context-note,.detail6').count(),0)
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+   }
+   const commits=()=>page.evaluate(()=>qaRecords.filter(x=>x.name==='host_booking_commit').length)
+   if(width===360)await page.locator('[aria-label="明暗"]').click()
+   await page.evaluate(()=>openRow('4pl',0))
+   await button('智能工作台').click()
+   await page.locator('#q').fill('你好')
+   await page.locator('#q').press('Enter')
+   await page.getByText('已收到 QA 问题').waitFor({timeout:5000})
+   await check()
+   const before=await page.evaluate(()=>qaRecords.length)
+   await page.locator('#q').fill('可以创建订舱吗')
+   await button('发送').click()
+   await page.getByRole('heading',{name:'海运出口需求'}).waitFor({timeout:5000})
+   await check()
+   assert.equal(await page.evaluate(()=>qaRecords.length),before)
+   assert.doesNotMatch(await page.locator('body').innerText(),/QA-ORDER-10001/)
+   const fields=page.locator('.booking-v9 form').first().locator('input')
+   for(const [i,v] of ['QA','CNSHA','AUMEL','2027-01-01','QA cargo','2×40HQ'].entries())await fields.nth(i).fill(v)
+   await button('查找货代').click()
+   await button('选用').click()
+   await button('核对并创建草稿').click()
+   await button('取消').click()
+   assert.equal(await commits(),0)
+   await button('核对并创建草稿').click()
+   await check()
+   await button('确认创建草稿').click()
+   await button('核对提交信息').click()
+   assert.equal(await commits(),1)
+   await button('确认提交并允许通知货代').click()
+   await page.getByText('提交请求已成功，等待回执').waitFor({timeout:5000})
+   assert.equal(await commits(),2)
+   await check()
    assert.deepEqual(errors,[])
    await page.close()
   }

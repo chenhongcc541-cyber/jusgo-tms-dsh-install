@@ -60,6 +60,13 @@ test('native DSH Git installation, authenticated host route, native tool registr
   await panel.click({timeout:45000})
   const frame=page.frameLocator('iframe[title="JusGO V9"]')
   await frame.getByRole('heading',{name:'今天有哪些运输任务？'}).waitFor({timeout:20000})
+  // The workbench must route this exact question even without a model or UAT key.
+  await frame.locator('#q').fill('可以创建订舱吗')
+  await frame.getByRole('button',{name:'发送',exact:true}).click()
+  await frame.getByRole('heading',{name:'海运出口需求'}).waitFor({timeout:10000})
+  assert.equal(await frame.locator('.detail6,.context-note').count(),0)
+  assert.equal(await frame.locator('nav .chosen').innerText(),'智能工作台')
+  await frame.getByRole('button',{name:'返回工作台',exact:true}).click()
   await frame.getByRole('button',{name:'订舱协同',exact:true}).click()
   await frame.locator('#key-JUSGO_KEY').waitFor({state:'visible'})
   assert.equal(await frame.locator('#key-JUSGO_KEY').getAttribute('type'),'password')

@@ -1,4 +1,4 @@
-import {handle,authAction} from './local.mjs'
+import {handle,authAction,bookingAction} from './local.mjs'
 import {answer,hostVerify} from './host.mjs'
 export const name='jusgo-v9-dsh'
 export const inject=['connection','llm']
@@ -32,6 +32,7 @@ export function apply(ctx){
   try{
    const p=await req.json()
    if(['host_auth_status','host_auth_update','host_auth_disconnect'].includes(p.name))return Response.json({structuredContent:authAction(p.name,p.arguments)})
+   if(['host_booking_review','host_booking_commit'].includes(p.name))return Response.json({structuredContent:await bookingAction(p.name,p.arguments)})
    if(p.name==='host_verify'){
     const report=await hostVerify(ctx.llm,p.arguments)
     report.checks.push({name:'DSH Agent 自动诊断工具',status:agentToolReady?'pass':'blocked',reason:agentToolReady?'宿主工具注册成功，尚未证明 Agent 已实际调用':'当前宿主尚未确认工具注册'})

@@ -1,8 +1,8 @@
 # International TMS · V9 DSH plugin
 Pre-release candidate. DSH >=0.3.0-rc.4 <0.4.0, Node >=22.19. No installation dependencies.
-The install package contains only the application, generic read-only adapter, model integration, local task management and synthetic tests. The installer includes approved fixed read-only UAT routing and field mappings, but no credentials, sample shipments or local databases.
+The install package contains only the application, read adapters and a gated UAT booking adapter, model integration, local task management and synthetic tests. The installer includes approved fixed read-only UAT routing and field mappings, but no credentials, sample shipments or local databases.
 After installing from an approved public Git repository, restart DSH and open the TMS panel. It defaults to the current configured DSH model. Users can select another configured model. Only send logistics data to models approved for this purpose.
-Connect via the top-right authorization dialog. Enter a default API Key, or expand advanced settings for independently issued source keys. The connector configuration is built in; no import, separate file, or local environment file is needed. Blank input preserves saved credentials, source-specific credentials override the default, and disconnect removes this plugin's stored credentials. Mac persistence uses a dedicated system Keychain service. Other platforms are session-only until native secure storage is validated. The plugin never reads the old business uat.env or another plugin's credentials. The fixed routing metadata is never accepted from the authorization UI. Follow-up tasks remain local; no logistics writes are performed.
+Connect via the top-right authorization dialog. Enter a default API Key, or expand advanced settings for independently issued source keys. The connector configuration is built in; no import, separate file, or local environment file is needed. Blank input preserves saved credentials, source-specific credentials override the default, and disconnect removes this plugin's stored credentials. Mac persistence uses a dedicated system Keychain service. Other platforms are session-only until native secure storage is validated. The plugin never reads the old business uat.env or another plugin's credentials. The fixed routing metadata is never accepted from the authorization UI. Follow-up tasks remain local. UAT booking actions require a host grant and a separate user confirmation for each action.
 Optional independent model configuration: ~/.jusgo-tms/ai.env with AI_URL (HTTPS chat/completions), AI_MODEL and AI_KEY.
 Run npm test for synthetic regression. DSH real-host installation, real model calls and authorized business data have to be verified separately before release. Ocean workflow coverage only; air workflow not completed.
 
@@ -35,7 +35,7 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 箱级更新优先处理全部还空、部分还空和节点差异，历史预警留在详情。模型只接收处理后的业务进度，不猜测原始节点代码。
 在已授权且可访问 UAT 的隔离验收环境中运行 node qa/live-nodes.mjs。仅做只读查询，输出汇总数。退出码 0 表示本次样本通过，1 为核验未通过，2 为前置条件不足。该脚本不推送代码或更改授权。
 
-## 1.1.0-test.15 · 订舱协同
+## 1.1.0-test.15 · 订舱协同（历史版本）
 
 在 DSH 侧栏打开「国际海空 TMS V9」，在智能工作台选择「订舱协同」。已配置 JusGO 的用户直接进入订舱单列表。船期和订舱共用 JusGO 授权，未单独配置 JusGO 时共同使用默认授权。缺少两者时才提示连接。Mac 可沿用本机已有钥匙串记录。
 
@@ -43,3 +43,12 @@ The four workbench entries now distinguish ocean fulfillment, air splitting, sai
 - 订舱需求按 UAT 契约检查可用性。独立需求接口未发布时，仅在 UAT 明确支持关联单号筛选时查已转单数据并标注范围。
 - 从运单或船期详情可带入港口与日期，保留跨系统来源，不自动合单。发起订舱可填六项需求、比选前后七天的已返回船期、预览邮件。成本待询价。
 - 邮件与候选写操作只提供预览。跟进计划需确认保存到本机，未启用后台发信或定时轮询。空运分批、进口放行、真实联调不在离线测试通过范围内。
+
+## 1.1.0-test.16 · 工作台对话与海运整箱订舱
+
+普通问题在工作台原位回答。明确输入单号且查询唯一命中才从对话打开单据。问「可以创建订舱吗」直接显示海运出口需求表单，支持从文本预填港口五字码、日期及箱型箱量。原有运单信息仅在用户点击「带入订舱需求」后使用。
+
+1. 沿用 JusGO 授权。宿主默认只读。管理员按原订舱协同规范在启动 DSH 的进程环境中配置 JUSGO_BOOKING_ALLOW_WRITE=1 并重启，且当前 JusGO 账户须有对应 UAT 权限。无需新增密钥。插件不会自动开启写权限。
+2. 输入六项需求。可比选船期。需要提交给货代时先选择一名邮件协同货代，核对主邮箱。未选择货代可以仅创建草稿。提交前需有可核验的邮件货代，暂不支持抄送或含附件的提交。
+3. 核对同航线最近十条候选及当前账户组织，明确确认后创建草稿。货好日期按北京时间零点传递，开航时间采用所选船期。根据返回 ID 查详情，核对状态和单号。每次确认有效五分钟、仅可用一次。
+4. 另行核对提交信息。确认提交可能触发邮件。发送、接单、放舱均以独立回执为准。模型和通用工具不具备提交权限。本机进程阻止相同请求重复提交，进程重启后不保留此锁。超时或结果不明时先核对单据与操作日志，禁止盲目重试。
