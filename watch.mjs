@@ -1,0 +1,119 @@
+// Machine-local, account-scoped watches. No mail or logistics writes.
+import {booking} from './booking.mjs'
+import {createHash,randomUUID} from 'node:crypto'
+const H=3600000
+const time=s=>typeof s==='number'&&s>1e12?s:typeof s==='string'&&/(Z|[+-]\d\d:\d\d)$/i.test(s)?Date.parse(s):NaN
+const safe=s=>typeof s==='string'?s.slice(0,180):''
+const orderId=x=>/^\d{1,19}$/.test(String(x))
+const fail=message=>{throw Error(message)}
+function change(w,key,level,label,active,now){
+ const item=w.issues[key]
+ if(active==null)return
+ if(!active&&!item)return
+ const issue=item||(w.issues[key]={id:randomUUID(),key,level,label,events:[],state:'closed'})
+ if(active){
+  if(issue.state==='open')return
+  issue.state='open'
+  issue.events.push({at:now,event:issue.events.length?'复发重开':'触发'})
+  issue.unread=true
+ }else if(issue.state==='open'){
+  issue.state=level==='P3'?'closed':'review'
+  issue.events.push({at:now,event:level==='P3'?'核实恢复后自动关闭':'已恢复，待货主确认'})
+ }
+}
+export function evaluate(w,s,now){
+ w.issues??={}
+ const eta=time(s.eta),plan=time(w.baseline),due=time(w.due)
+ const sent=time(w.sent),reply=time(s.reply)
+ if(!Number.isFinite(plan)&&Number.isFinite(eta))w.baseline=s.eta
+ change(w,'eta','P2','预计到港延误 ≥ 48 小时',Number.isFinite(plan+eta)?eta-plan>=48*H:null,now)
+ if(Number.isFinite(due)){
+  const done=s.timeline?.some(x=>x.status===w.node&&time(x.occurredTime)<=now)
+  change(w,'node','P2',w.node+' 节点超时超过 24 小时',done?false:s.timelineComplete?now-due>24*H:null,now)
+ }
+ if(Number.isFinite(sent)){
+  if(reply>=sent&&reply<=now)w.reply=s.reply
+  const answered=time(w.reply)>=sent
+  for(const n of [24,48]){
+   const label=n===24?'首次跟进 · 核实邮件回复':'二次跟进 · 由货主决定是否更换供应商'
+   change(w,'mail'+n,n===24?'P3':'P2',label,answered?false:s.inboxChecked?now-sent>=n*H:null,now)
+  }
+ }
+ change(w,'failure','P1','订舱失败或拒绝，需货主决策',s.failure===true?true:s.confirmed?false:null,now)
+ change(w,'pending','P3','回执待核实或需要补料',s.pending===true?true:s.confirmed?false:null,now)
+ w.snapshot=s;w.checked=now;w.next=now+4*H;w.error=''
+ for(const n of [24,48])if(!w.reply&&sent+n*H>now)w.next=Math.min(w.next,sent+n*H)
+ if(due+24*H>=now)w.next=Math.min(w.next,due+24*H+1000)
+ return w
+}
+export function closeIssue(w,id,now){
+ const issue=Object.values(w.issues).find(x=>x.id===id)
+ if(!issue||issue.state!=='review'||w.error||w.next<=now)fail('请刷新并核实恢复证据')
+ issue.state='closed';issue.unread=false;issue.events.push({event:'货主确认关闭本地异常',at:now})
+}
+export async function snapshot(w,env){
+ const read=(operation,input)=>booking({operation,input:JSON.stringify(input)},env)
+ const row=(await read('getBookingOrder_1',{path:{id:w.id}})).rows[0]
+ if(!row||String(row.id)!==w.id||row.orderNumber!==w.number)fail('请核对当前账户及订舱单')
+ const [receipts,result,mail]=await Promise.all([
+  read('listReceipts',{path:{bookingOrderId:w.id}}).catch(()=>null),
+  read('getBookingResult',{query:{bookingOrderId:w.id}}).catch(()=>null),
+  orderId(row.mailAnalysisRecordId)?read('detail',{path:{id:row.mailAnalysisRecordId}}).catch(()=>null):null
+ ])
+ const out=result?.rows?.[0]
+ const linked=out&&row.confirmedReceiptId&&String(out.confirmedReceiptId)===String(row.confirmedReceiptId)
+ const same=receipts?.rows?.filter(r=>String(r.bookingOrderId)===w.id&&r.forwarderId!=null&&String(r.forwarderId)===String(row.forwarderId))||[]
+ const record=mail?.rows?.[0]
+ const matched=record&&String(record.businessId)===w.id&&row.emailToForwarder&&record.senderEmail?.toLowerCase()===row.emailToForwarder.toLowerCase()
+ const thread=matched&&Array.isArray(record.mailThread)?record.mailThread:[]
+ const inbound=thread.filter(x=>x.received===true&&x.messageId&&time(x.mailTime)>=time(w.sent))
+ const replies=[...inbound.map(x=>x.mailTime),...same.map(x=>x.responseTime)].filter(x=>time(x)>=time(w.sent)).sort((a,b)=>time(a)-time(b))
+ const status=safe(row.status)
+ const confirmed=!!(linked&&out.soNumber)
+ const failure=['REJECTED','BOOKING_FAILED','FAILED'].includes(status)||['REJECTED','BOOKING_FAILED'].includes(row.subStatus)
+ const timeline=Array.isArray(row.statusTimeline)?row.statusTimeline.map(x=>({status:safe(x.status),occurredTime:x.occurredTime})):null
+ return {status,eta:linked&&out.eta||row.eta,etd:linked&&out.etd||row.etd,so:linked?safe(out.soNumber):'',vessel:linked?safe(out.vesselName):'',voyage:linked?safe(out.voyageNumber):'',
+  confirmed,failure,reply:replies[0],pending:!confirmed&&!failure&&!!(same.length||inbound.length||record&&!matched),
+  inboxChecked:!!receipts&&receipts.total===same.length&&(!row.mailAnalysisRecordId||!!matched),
+  timeline,timelineComplete:!!timeline?.length&&timeline.every(x=>Number.isFinite(time(x.occurredTime))),
+  note:matched?safe(record.aiSummary):'',conflict:!!record&&!matched,receiptCount:same.length,
+  gaps:[!receipts&&'回执未读取',!result&&'结果未读取',!linked&&'放舱依据待核实',row.mailAnalysisRecordId&&!matched&&'邮件归属待核实',!Number.isFinite(time(linked&&out.eta||row.eta))&&'到港时间或时区待核实'].filter(Boolean)}
+}
+export function createWatches(db,getConfig,read=snapshot,clock=Date.now){
+ let queue=Promise.resolve()
+ async function run(a){
+  const env=getConfig(),key=env.JUSGO_KEY||env.JUSLINK_KEY
+  if(!key)return {rows:[]}
+  const owner=createHash('sha256').update(key).digest('hex')
+  db.prepare('CREATE TABLE IF NOT EXISTS booking_watch(owner TEXT,id TEXT,body TEXT,PRIMARY KEY(owner,id))').run()
+  const rows=db.prepare('SELECT body FROM booking_watch WHERE owner=?').bind(owner).all().results.map(x=>JSON.parse(x.body))
+  const save=w=>db.prepare('INSERT OR REPLACE INTO booking_watch VALUES(?,?,?)').bind(owner,w.id,JSON.stringify(w)).run()
+  const check=async w=>{
+   try{evaluate(w,await read(w,env),clock())}
+   catch{w.error='本次核验失败，保留上次记录';w.next=clock()+15*60000}
+   if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新加载授权范围')
+   save(w)
+  }
+  const w=rows.find(x=>x.id===a.id)
+  if(a.action==='start'){
+   if(!orderId(a.id)||!safe(a.number)||w)fail('请核对订舱单，避免重复监控')
+   const item={id:String(a.id),number:safe(a.number),issues:{},node:safe(a.node),due:a.due,sent:a.sent,baseline:a.baseline}
+   if(item.sent&&(!Number.isFinite(time(item.sent))||time(item.sent)>clock()))fail('请填写已核实的发信时间')
+   if(Boolean(item.node)!==Boolean(item.due)||item.due&&!Number.isFinite(time(item.due))||item.baseline&&!Number.isFinite(time(item.baseline)))fail('请核对节点与基准时间')
+   evaluate(item,await read(item,env),clock())
+   if((getConfig().JUSGO_KEY||getConfig().JUSLINK_KEY)!==key)fail('请重新核对授权')
+   save(item);rows.push(item)
+  }else if(a.action==='tick'){
+   for(const item of rows.filter(x=>!x.paused&&x.next<=clock()))await check(item)
+  }else if(a.action!=='list'){
+   if(!w)fail('请先选择已监控的订舱单')
+   if(a.action==='refresh')await check(w)
+   else if(a.action==='close'&&a.confirm===true){await check(w);closeIssue(w,a.issue,clock());save(w)}
+   else if(a.action==='pause'){w.paused=!w.paused;save(w)}
+   else if(a.action==='ack'){for(const x of Object.values(w.issues))x.unread=false;save(w)}
+   else fail('请核对监控操作')
+  }
+  return {rows}
+ }
+ return a=>{const job=queue.then(()=>run(a));queue=job.catch(()=>{});return job}
+}

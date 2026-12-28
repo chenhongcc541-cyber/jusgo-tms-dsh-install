@@ -323,3 +323,36 @@ test('read-only booking across turns on narrow DSH panel',async()=>{
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('V9 booking workspace: import, multi-box, collapse, distinct dates and cancel',async()=>{
+ const browser=await launch()
+ try{
+  for(const [width,height] of [[1440,820],[390,710]]){
+   const {page,errors}=await newPanel(browser,width,height)
+   const button=name=>page.getByRole('button',{name,exact:true})
+   await page.locator('#q').fill('可以创建订舱吗')
+   await button('发送').click()
+   await button('收起对话').click()
+   assert.equal(await page.locator('.assist17').count(),0)
+   await button('展开对话').click()
+   const sample={company:'QA',pol:'Shanghai',pod:'Los Angeles',date:'2027-02-01',etd:'2027-02-11',cargo:'sample',boxes:'2×40HQ'}
+   const input=page.locator('.booking-v9 input[type=file]')
+   await input.setInputFiles({name:'qa.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(sample))})
+   await button('确认填入').click({timeout:5000})
+   assert.equal(await page.getByLabel('目的港').inputValue(),'USLAX')
+   assert.equal(await page.getByLabel('目标 ETD').inputValue(),'2027-02-11')
+   await button('配置多箱型').click()
+   await button('增加箱型').click()
+   await button('填入箱量').click()
+   assert.equal(await page.getByLabel('箱型箱量',{exact:true}).inputValue(),'2×40HQ，1×20GP')
+   for(let theme=0;theme<2;theme++){
+    await page.locator('[aria-label="明暗"]').click()
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
+    const style=await button('核对并创建草稿').evaluate(b=>{const s=getComputedStyle(b);return [s.backgroundColor,s.color,s.fontSize,s.fontWeight,b.offsetHeight>=39]})
+    assert.deepEqual(style,['rgb(33, 79, 209)','rgb(255, 255, 255)','14px','600',true])
+   }
+   assert.deepEqual(errors,[])
+   await page.close()
+  }
+ }finally{await browser.close()}
+})

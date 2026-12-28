@@ -150,3 +150,22 @@ test('read only booking shows capability before fields and fills a request in tw
  assert.deepEqual(JSON.parse(exec('JSON.stringify(bk.request)')),{company:'示例公司',pol:'CNSHA',pod:'USLAX',cargo:'家具',date:'2027-02-10',boxes:'2×40HQ'})
  assert.match(app.innerHTML,/六项信息已填写/)
 })
+test('separate cargo ready and target dates; no inherited operations after data change',async()=>{
+ const calls=[]
+ const {exec,app}=ui(async p=>{calls.push(p);return {structuredContent:{pages:1,rows:[{polCode:'CNSHA',podCode:'USLAX',etd:'2027-02-24',vessel:'QA'}]}}})
+ await exec("quick='帮我订舱，Shanghai 到 Los Angeles';ask()")
+ assert.equal(exec('bk.request.pod'),'USLAX')
+ await exec("Object.assign(bk.request,{date:'2027-02-02',etd:'2027-02-24'});matchSailing()")
+ assert.equal(calls[0].arguments.etd,'2027-02-17')
+ assert.equal(exec('bk.sailings.length'),1)
+ assert.match(app.innerHTML,/优先核对/)
+ exec("bk.review={};bk.selected=bk.sailings[0];changeRequest('etd','2027-02-25')")
+ assert.equal(exec('bk.review||bk.selected||bk.sailings'),null)
+})
+test('no fabricated send time; use only verified send timestamp',()=>{
+ const {exec}=ui(async()=>{})
+ exec("bk.row={orderNumber:'QA'};bookPlan(24)")
+ assert.equal(exec('draft.when'),'')
+ exec("watches=[{number:'QA',sent:'2027-01-01T12:00:00+08:00',issues:{}}];bookPlan(48)")
+ assert.equal(exec('draft.when'),'2027-01-03T12:00')
+})

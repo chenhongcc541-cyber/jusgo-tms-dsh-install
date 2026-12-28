@@ -1,9 +1,15 @@
-import {handle,authAction,bookingAction} from './local.mjs'
+import {handle,authAction,bookingAction,watchAction} from './local.mjs'
 import {answer,hostVerify} from './host.mjs'
 export const name='jusgo-v9-dsh'
 export const inject=['connection','llm']
 export function apply(ctx){
  let agentToolReady=false
+ if(typeof ctx.effect==='function')ctx.effect(()=>{
+  let running=false
+  const tick=async()=>{if(running)return;running=true;try{await watchAction({action:'tick'})}catch{}finally{running=false}}
+  const timer=setInterval(tick,60000);timer.unref?.();void tick()
+  return ()=>clearInterval(timer)
+ })
  // The DSH RC.4/RC.5 documented tool-registration DSL uses a scoped registry.
  // Keep HTTP/UI available if another DSH profile does not provide this service.
  if(typeof ctx.inject==='function')ctx.inject(['tools'],async scope=>{
@@ -33,6 +39,7 @@ export function apply(ctx){
    const p=await req.json()
    if(['host_auth_status','host_auth_update','host_auth_disconnect'].includes(p.name))return Response.json({structuredContent:authAction(p.name,p.arguments)})
    if(['host_booking_review','host_booking_commit'].includes(p.name))return Response.json({structuredContent:await bookingAction(p.name,p.arguments)})
+   if(p.name==='host_booking_watch')return Response.json({structuredContent:await watchAction(p.arguments||{})})
    if(p.name==='host_verify'){
     const report=await hostVerify(ctx.llm,p.arguments)
     report.checks.push({name:'DSH Agent 自动诊断工具',status:agentToolReady?'pass':'blocked',reason:agentToolReady?'宿主工具注册成功，尚未证明 Agent 已实际调用':'当前宿主尚未确认工具注册'})

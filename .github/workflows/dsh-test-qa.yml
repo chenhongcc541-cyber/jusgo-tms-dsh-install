@@ -1,7 +1,7 @@
 name: DSH test branch QA
 on:
   push:
-    branches: [dsh-test]
+    branches: [dsh-test, qa-test-18]
   workflow_dispatch:
 permissions:
   contents: read
