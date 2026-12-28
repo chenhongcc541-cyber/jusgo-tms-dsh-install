@@ -11,23 +11,13 @@ const id=x=>/^[1-9]\d{0,18}$/.test(String(x))&&BigInt(x)<=9223372036854775807n?S
 const detail=(env,key)=>booking({operation:'getBookingOrder_1',input:JSON.stringify({path:{id:key}})},env).then(x=>x.rows[0])
 function day(s){
  if(!/^\d{4}-\d\d-\d\d$/.test(s)||!Number.isFinite(Date.parse(s))||new Date(s).toISOString().slice(0,10)!==s)fail('请核对日期')
- // The UAT contract uses LocalDateTime: dates must carry Beijing wall-clock
- // values without a textual offset, otherwise the gateway rejects the JSON.
- return s+'T00:00:00'
-}
-function beijingWall(v,base){
- const shifted=base+28800000
- if(!Number.isFinite(shifted))fail('请核对船期时间')
- return new Date(shifted).toISOString().slice(0,19)
+ return s+'T00:00:00+08:00'
 }
 function instant(v){
- if(typeof v==='number'&&v>1e12&&Number.isFinite(new Date(v).getTime()))return beijingWall(v,v)
+ if(typeof v==='number'&&v>1e12&&Number.isFinite(new Date(v).getTime()))return new Date(v).toISOString()
  if(typeof v==='string'&&v.length===10)return day(v)
  if(typeof v!=='string'||!/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/.test(v)||!Number.isFinite(Date.parse(v)))fail('请核对船期时间')
- // Convert any aware instant to its Beijing wall clock; naive values are
- // already Beijing local and are passed through untouched.
- if(/Z$|[+-]\d\d:\d\d$/.test(v))return beijingWall(v,Date.parse(v))
- return v.replace(' ','T')
+ return v.replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(v)?'':'+08:00')
 }
 export function draftBody(request={},sailing){
  const shipperName=text(request.company),cargoDescription=text(request.cargo)
@@ -57,12 +47,15 @@ async function forwarder(env,value){
  return {forwarderId:key,forwarderName:f.companyName,emailToForwarder:f.email}
 }
 function singleRecipient(row){
- const addr=row.emailToForwarder
+ // Drafts return the delegate only inside forwarders before the first dispatch.
+ const list=row.forwarders||[]
+ const addr=row.emailToForwarder||list[0]?.email
+ const owner=String(row.forwarderId??list[0]?.forwarderId??"")
  const cc=(row.emailCc||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)
  const files=row.attachments||[]
  return addr&&cc.length<=20&&new Set([addr.toLowerCase(),...cc]).size===cc.length+1&&cc.every(x=>/^[^@,;\s]+@[^@,;\s]+\.[^@,;\s]+$/.test(x))&&
   Array.isArray(files)&&files.length<=30&&files.every(f=>/^\d{1,19}$/.test(String(f.id))&&text(f.fileName,255)&&Number.isSafeInteger(f.fileSize)&&f.fileSize>0)&&
-  (row.forwarders||[]).length<=1&&(row.forwarders||[]).every(f=>f.email===addr&&(!f.ccEmails||f.ccEmails===row.emailCc)&&String(f.forwarderId)===String(row.forwarderId))
+  list.length<=1&&list.every(f=>f.email===addr&&(!f.ccEmails||f.ccEmails===row.emailCc)&&String(f.forwarderId)===owner)
 }
 const draft=r=>r?.status==='DRAFT'&&(!r.subStatus||r.subStatus==='DRAFT')
 const summary=r=>Object.fromEntries(['orderNumber','status','shipperName','portOfLoading','portOfDischarge','cargoDescription','cargoReadyDate','etd','eta','vesselName','voyageNumber','designatedCarrier','quantity','forwarderName','emailToForwarder'].map(k=>[k,r[k]]).filter(([,x])=>x!=null))
@@ -107,15 +100,16 @@ async function prepare(env,a){
  if(a.action==='result')return resultReview(env,a)
  if(a.action==='create'){
   const body=draftBody(a.request,a.sailing)
-  if(a.forwarderId)Object.assign(body,await forwarder(env,a.forwarderId))
+  // The UAT create contract takes the delegate as a forwarders list.
+ if(a.forwarderId)body.forwarders=[await forwarder(env,a.forwarderId)]
   if(a.replacing){
-   const source=await detail(env,id(a.replacing.id))
-   if(!source?.forwarderId||String(source.id)!==String(a.replacing.id)||source.orderNumber!==a.replacing.number||!['CANCELLED','CANCELED','REJECTED','BOOKING_FAILED','FAILED','CLOSED'].includes(source.status)||!body.forwarderId||String(body.forwarderId)===String(source.forwarderId))fail('请核实原单已终止并选用不同货代')
+   const replacement=body.forwarders?.[0],source=await detail(env,id(a.replacing.id))
+   if(!source?.forwarderId||String(source.id)!==String(a.replacing.id)||source.orderNumber!==a.replacing.number||!['CANCELLED','CANCELED','REJECTED','BOOKING_FAILED','FAILED','CLOSED'].includes(source.status)||!replacement||String(replacement.forwarderId)===String(source.forwarderId))fail('请核实原单已终止并选用不同货代')
   }
   const {portOfLoading,portOfDischarge}=body
   const d=await booking({operation:'searchBookingOrders',input:JSON.stringify({body:{portOfLoading,portOfDischarge},query:{sort:'createdTime,desc'}})},env)
   const similar=d.rows.filter(r=>r.shipperName===body.shipperName&&r.portOfLoading===portOfLoading&&r.portOfDischarge===portOfDischarge)
-  return {action:a.action,body,review:{...describe(body),replacing:a.replacing?.number,similar:similar.map(r=>r.orderNumber).filter(Boolean),checked:d.rows.length,total:d.total}}
+  return {action:a.action,body,review:{...describe(body),forwarderName:body.forwarders?.[0]?.forwarderName,emailToForwarder:body.forwarders?.[0]?.emailToForwarder,replacing:a.replacing?.number,similar:similar.map(r=>r.orderNumber).filter(Boolean),checked:d.rows.length,total:d.total}}
  }
  if(['accept','cancel','rebook'].includes(a.action)){
   const key=id(a.id),row=await detail(env,key)
@@ -145,10 +139,13 @@ async function prepare(env,a){
  if(a.action!=='submit')fail('请核对操作')
  const key=id(a.id),row=await detail(env,key)
  if(!draft(row)||String(row.id)!==key||!row.orderNumber||row.orderNumber!==a.number)fail('请重新查询，当前订舱单号或草稿状态已变化')
- if(!singleRecipient(row)||!row.forwarderId)fail('请核对货代、主邮箱、抄送及附件，仅支持单一邮件货代和信息完整的既有附件')
- const f=await forwarder(env,row.forwarderId)
- if(f.emailToForwarder!==row.emailToForwarder||f.forwarderName!==row.forwarderName)fail('请核对货代最新邮箱和名称')
- return {action:a.action,key,review:{...describe(row),emailCc:row.emailCc,files:(row.attachments||[]).map(f=>({name:f.fileName,size:f.fileSize,id:f.id}))},revision:fingerprint(row)}
+ const contact=Array.isArray(row.forwarders)?row.forwarders[0]:null
+ const receiver=String(row.forwarderId??contact?.forwarderId??"")
+ if(!singleRecipient(row)||!receiver)fail('请核对货代、主邮箱、抄送及附件，仅支持单一邮件货代且信息完整的既有附件')
+ const f=await forwarder(env,receiver)
+ const expectedAddr=row.emailToForwarder||contact?.email,expectedName=row.forwarderName||contact?.forwarderName
+ if(f.emailToForwarder!==expectedAddr||f.forwarderName!==expectedName)fail('请核对货代最新邮箱和名称')
+ return {action:a.action,key,review:{...describe(row),forwarderName:f.forwarderName,emailToForwarder:f.emailToForwarder,emailCc:row.emailCc||(contact?.ccEmails||''),files:(row.attachments||[]).map(f=>({name:f.fileName,size:f.fileSize,id:f.id}))},revision:fingerprint(row)}
 }
 async function post(env,operation){
  const create=operation.action==='create'

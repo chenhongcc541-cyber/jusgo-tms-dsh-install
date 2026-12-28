@@ -232,4 +232,55 @@ test('empty list probes legacy service defaults without switching identities or 
  assert.equal(r.verified,false);assert.equal(calls.length,3)
  assert.ok(calls.every(x=>x[1]==='Bearer '+keys.JUSGO_KEY))
  assert.equal(calls.at(-1)[0].endsWith('/booking-orders/search'),true)
+
+test('create draft carries the forwarder as a forwarders list entry',async t=>{
+ const {bookingActions}=await import('./booking-actions.mjs')
+ const calls=[]
+ t.mock.method(globalThis,'fetch',async (url,o)=>{
+  calls.push([String(url),typeof o?.body==='string'?o.body:'{}'])
+  if(String(url).includes('forwarder-companies/detail'))return ok({id:'6081726811340369920',companyName:'测试货代',email:'qa-test@example.invalid',collaborationMode:'EMAIL_COLLABORATION'})
+  return ok(page())})
+ const env={JUSGO_KEY:'fixture-jusgo'}
+ const actions=bookingActions({getConfig:()=>env})
+ const request={company:'QA货主',pol:'CNSHA',pod:'USLAX',date:'2027-01-05',cargo:'QA货物',boxes:'2×40HQ'}
+ const review=await actions.run('host_booking_review',{action:'create',request,sailing:{polCode:'CNSHA',podCode:'USLAX',etd:'2027-01-05',vessel:'V',voyage:'E1'},forwarderId:'6081726811340369920'})
+ assert.equal(review.enabled,true)
+ assert.equal(review.action,'create')
+ const committed=await actions.run('host_booking_commit',{confirm:true,action:'create',ticket:review.ticket})
+ assert.equal(committed.action,'create')
+ const create=calls.find(([u])=>u.includes('booking-orders/create'))
+ assert.ok(create,'create请求未发出')
+ // Assert the exact wire payload: int64 is a JSON number, delegates live in forwarders.
+ const src=create[1]
+ assert.ok(src.includes('"forwarders":[{"forwarderId":6081726811340369920,"forwarderName":"测试货代","emailToForwarder":"qa-test@example.invalid"}]'),'create 载荷 forwarders 列表不正确')
+ const slash=String.fromCharCode(92)
+ assert.ok(!new RegExp('"forwarderId":"'+slash+'d{10,}"').test(src),'64 位 ID 不得以字符串发送')
+ assert.ok(src.includes('"submit":false'))
+})
+
+test('submit resolves the delegate from the forwarders list when draft top-level contact is null',async t=>{
+ const {bookingActions}=await import('./booking-actions.mjs')
+ const key='987654321012345678'
+ const row={id:key,status:'DRAFT',orderNumber:'BK-QA',forwarderId:null,forwarderName:null,emailToForwarder:null,
+  forwarders:[{forwarderId:'123456789012345678',forwarderName:'Partner',email:'qa@example.invalid',ccEmails:'',contactPerson:'P',contactPhone:'1',id:'1',lastSendTime:null,quoteStatus:'NOT_QUOTED',status:null}],
+  emailCc:null,attachments:null,containers:[]}
+ const writes=[]
+ t.mock.method(globalThis,'fetch',async (url,o)=>{
+  const path=new URL(url).pathname
+  if(path.endsWith('/forwarder-companies/detail/123456789012345678'))return Response.json({success:true,data:{id:'123456789012345678',companyName:'Partner',email:'qa@example.invalid',collaborationMode:'EMAIL_COLLABORATION'}})
+  if(path.endsWith('/booking-orders/'+key))return Response.json({success:true,data:row})
+  writes.push([path,o])
+  if(path.endsWith('create'))return new Response('{"success":true,"data":1}')
+  if(path.endsWith('/booking-orders/search'))return Response.json({success:true,data:{totalElements:0,content:[]}})
+  throw Error('unknown route')
+ })
+ const actions=bookingActions({getConfig:()=>({JUSGO_KEY:'fixture-jusgo'})})
+ const review=await actions.run('host_booking_review',{action:'submit',id:key,number:'BK-QA'})
+ assert.equal(review.enabled,true)
+ assert.equal(review.action,'submit')
+ assert.equal(review.review.emailToForwarder,'qa@example.invalid')
+ const committed=await actions.run('host_booking_commit',{confirm:true,action:'submit',ticket:review.ticket})
+ assert.equal(committed.action,'submit')
+ assert.equal(writes.filter(([p])=>p.endsWith('/submit')).length,1,'提交只允许一条 POST /submit')
+>>>>>>> a53257b (test.19: switch the UAT create contract to the forwarders list, resolve draft delegates from the list before first dispatch)
 })
