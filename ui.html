@@ -460,12 +460,47 @@ function nodeNotice(rows){
  const failure=missing.some(r=>r.nodeSource==='fetchFailed')
  return '<div class="bar node-info" role="status"><small>'+missing.length+' 条运单'+(failure?'暂时无法读取节点字典':'未返回节点名称')+'，可在详情查看编码和更新时间。</small>'+(failure?btn('重新读取',"manualQuery('4pl',"+(Number(data['4pl']?.page)||0)+")"):'')+'</div>'
 }
+function metrics23(list){
+ return '<div class="metrics23">'+list.map(([name,n,action,on],i)=>'<button type="button" class="metric23" style="--tone:'+['#3666e7','#df802a','#159887','#8260dc'][i]+'" aria-pressed="'+!!on+'" onclick="'+action+'"><span>'+name+'</span><strong>'+val(n)+'</strong><i aria-hidden="true">↗</i></button>').join('')+'</div>'
+}
+function home23(rows,riskRows,due){
+ const count=n=>rows.length||data.sky||data['4pl']?n:'—'
+ return metrics23([['已加载业务',count(rows.length),'list23(0)',ledgerFilter===0],['风险订单',count(riskRows.length),'list23(1)',ledgerFilter===1],['待跟进任务',errors.tasks||loading.tasks?'—':due.length,'trackFilter=1;move(3)'],['收藏业务',count(rows.filter(({r,k})=>favorites.has(rowKey(r,k))).length),'list23(3)',ledgerFilter===3]])
+}
+function list23(i){ledgerFilter=i;draw();$('.v9-home')?.scrollIntoView?.({block:'nearest'})}
+function nodes23(items,title){
+ return '<div class="nodes23" aria-label="'+title+'">'+items.map(([name,value,kind,verified],i)=>'<button type="button" class="'+(verified?'hit23':value?'plan23':'')+'" onclick="inspect23(this)"><i>'+(verified?'✓':i+1)+'</i><b>'+name+'</b><small>'+val(value||'待更新')+'</small><span>'+kind+'</span></button>').join('')+'</div>'
+}
+function inspect23(b){
+ modal19(b.parentElement.getAttribute('aria-label')+' · '+b.querySelector('b').textContent,'<h3>'+esc(b.querySelector('small').textContent)+'</h3><p>'+esc(b.querySelector('span').textContent)+'</p><small>仅展示当前记录，未返回的节点不推断完成。</small>')
+}
+function sea23(r){
+ return nodes23([['起运安排',r.requiredTimeOfDeparture||r.etd,r.requiredTimeOfDeparture?'计划离港':'预计离港',false],['离港',r.atd,'实际离港',!!r.atd],['到港',r.ata||r.eta||r.requiredTimeOfArrival,r.ata?'实际到港':r.eta?'预计到港':'计划到港',!!r.ata],['最新动态',visibleStatus(r),'来源系统当前状态',false]],'履约节点')
+}
+function chain23(w,s){
+ return nodes23([['委托发出',w.sent,'已核实发信时间',!!w.sent],['货代回复',w.reply,'已匹配回执时间',!!w.reply],['放舱',s.confirmed?s.so:null,'已核实放舱号',!!s.confirmed],['计划开航',s.etd,'预计离港，非实绩',false],['预计到港',s.eta,'预计到港，非实绩',false]],'订舱进度')
+}
+function follow23(){
+ const count=n=>errors.tasks||loading.tasks?'—':n
+ return metrics23([['跟进总数',count(tasks.length),'filter23(0)',trackFilter===0],['待检查',count(tasks.filter(t=>!t.done).length),'filter23(1)',trackFilter===1],['已完成检查',count(tasks.filter(t=>t.done).length),'filter23(2)',trackFilter===2],['订舱监控',watchError?'—':watches.length,'monitor23()']])
+}
+function monitor23(){
+ if(!$('.monitor19'))return modal19('订舱监控','<p>暂无监控记录。可从订舱单详情启动监控。</p>'+btn('查看订舱单','document.querySelector(&quot;dialog&quot;).close();enterBooking()','primary'))
+ $('.monitor19').scrollIntoView({block:'start'})
+}
+function filter23(i){trackFilter=i;draw();$('.board6')?.scrollIntoView?.({block:'start'})}
+function card23(e,el){
+ if(e.target.closest('button,summary,details,input,textarea,select,a'))return
+ const button=el.classList.contains('follow-record')?el.querySelector('summary'):el.querySelector('button')
+ button?.click()
+}
+
 function dashboard(){
  const due=tasks.filter(t=>!t.done), rows=businessRows().filter(x=>x.k!=='schedule').sort((a,b)=>Number(risk(b.r))-Number(risk(a.r))), riskRows=rows.filter(x=>risk(x.r));
  const connected=['4pl','sky'].filter(k=>data[k]).length
  return `<div class="hello">${skyArt()}<div class="date6">${today()}　·　国际海空 TMS</div><h1>今天有哪些运输任务？</h1><p>${connected?'<b>'+esc(String(rows.length))+' 条</b> 当前已加载业务 · '+riskRows.length+' 条已识别异常 · '+(errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进':due.length+' 项待跟进'):'业务连接尚未就绪，连接后查看运输任务、履约进度与风险。'}</p></div>
  <div class="ask6">${homeTalk()}${composerV9()}<div class="pills scene-pills">${B('new-booking','发起订舱','doc','primary')+B('book','订舱协同','doc','btn')+B('4pl','海运履约','ship','btn')+B('air','空运分批','air','btn')+B('schedule','船期比选','cal','btn')+B('import','进口放行','doc','btn')}</div></div>
- <div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${refreshWarnings()}${nodeNotice(rows.filter(x=>x.k==='4pl').map(x=>x.r))}${ledger(rows)}</section>
+ ${home23(rows,riskRows,due)}<div class="boards v9-home"><section class="block6"><div class="bar"><h2>今日业务</h2><div class="row"><small>实时业务 · 授权范围</small><button type="button" class="link" data-a="refresh">刷新</button></div></div><div class="nav ledger-tabs">${['全部业务','风险订单','已跟进','收藏'].map((t,j)=>btn(t,'ledgerFilter='+j+';draw()',ledgerFilter===j?'chosen':'')).join('')}</div>${refreshWarnings()}${nodeNotice(rows.filter(x=>x.k==='4pl').map(x=>x.r))}${ledger(rows)}</section>
  <section class="block6 next6"><div class="bar"><div class="row">${star(22)}<h2>优先行动</h2></div>${btn('全部跟进','move(3)')}</div>${watchBoard()}${riskRows.slice(0,4).map(({r,k,j})=>`<div class="urgent"><div class="bar"><b>${val(visibleStatus(r))}</b><small class="orange">需处理</small></div><small>${val(ref(r))}</small><p>${advice(r)}</p>${btn('核对异常',"openRow('"+k+"',"+j+",2)")}</div>`).join('')||(connected===2?'<div class="v9empty compact">当前已识别节点中暂无异常。</div>':'<div class="v9empty compact">'+ico('alert',23)+'<b>等待业务连接</b><small>数据尚未获取，不代表没有异常。</small><button type="button" data-a="info" class="link">连接智链</button></div>')}<h3>近期跟进</h3>${errors.tasks?'跟进记录暂不可用':loading.tasks?'正在读取跟进…':due.slice(0,3).map(x=>'<p>'+val(x.ref)+' · '+val(x.due)+'</p>').join('')||'<small>暂无待检查事项</small>'}</section></div>`
 }
 function related(){if(!active?.r.masterBill)return;return beginRelated('sky',{number:active.r.masterBill,kind:'MASTER_BILL'})}
@@ -475,7 +510,7 @@ function detail(){
  const evidence=[['计划离港',r.requiredTimeOfDeparture,r.etd],['计划到达',r.requiredTimeOfArrival,r.eta],['实际离港',null,r.atd],['实际到达',null,r.ata],['当前进度',null,visibleStatus(r)],['节点更新时间',null,r.eventTime||r.traceUpdateTime||r.lastUpdatedTime]]
  const details={masterBill:'主提单',bookingNo:'订舱号',carrierName:'承运人',carrierCode:'船公司',scac:'船公司',cyCutoff:'截港',siCutoff:'截补料',vgmCutoff:'截 VGM',bookingCutoff:'截订舱',delayReason:'延误原因'}
  const options=[['核对最新实绩','向授权系统核实最新节点与预报；保留原运输安排。'],['核实交付窗口','确认收货或送仓时间、可能的改约条件与影响。'],['核对可选运输方案','查询同航线船期，并向业务方核实舱位和实际费用。']]
- return `<div class="bar"><h3>履约证据链</h3><span class="status ${statusClass(r)}">${val(visibleStatus(r))}</span></div><div class="detail-overview"><div><small>业务编号</small><b>${val(ref(r))}</b></div><div><small>运输路线</small><b>${val(route(r))}</b></div><div><small>箱级实绩</small><b>${boxProgress(r)||'暂无箱级动态'}</b></div></div><small>${keyNames[k]} · ${val(route(r))} · ${currentQueryTime({queriedAt:time})+' 北京时间'} 查询</small>
+ return `<div class="bar"><h3>履约证据链</h3><span class="status ${statusClass(r)}">${val(visibleStatus(r))}</span></div>${k==="schedule"?"":sea23(r)}<div class="detail-overview"><div><small>业务编号</small><b>${val(ref(r))}</b></div><div><small>运输路线</small><b>${val(route(r))}</b></div><div><small>箱级实绩</small><b>${boxProgress(r)||'暂无箱级动态'}</b></div></div><small>${keyNames[k]} · ${val(route(r))} · ${currentQueryTime({queriedAt:time})+' 北京时间'} 查询</small>
  ${k==='schedule'?'':nodeNote(r)+comparisonPanel()}
  <div class="facts">${Object.entries(details).filter(([key])=>r[key]!=null).map(([key,l])=>'<div><small>'+l+'</small>'+val(r[key])+'</div>').join('')}</div>
  <div class="evidence-scroll"><table class="evidence-table"><thead><tr><th>来源</th><th>关键节点</th><th>计划 / 基准</th><th>实绩或预报</th></tr></thead><tbody>${evidence.map(([label,base,result])=>'<tr><td>'+keyNames[k]+'</td><td>'+label+'</td><td>'+val(base)+'</td><td>'+val(result)+'</td></tr>').join('')}</tbody></table></div>
@@ -552,7 +587,7 @@ function ledger(rows,modal=false){
  const picked=modal?rows:rows.filter(({r,k})=>ledgerFilter===0||ledgerFilter===1&&risk(r)||ledgerFilter===2&&tasks.some(t=>t.ref===ref(r))||ledgerFilter===3&&favorites.has(rowKey(r,k)))
  if(!picked.length&&!modal&&!rows.length&&(loading.sky||loading['4pl']||errors.sky||errors['4pl']))return loading.sky||loading['4pl']?'<p role="status">正在读取业务…</p>':''
  if(!picked.length)return rows.length||modal||data.sky||data['4pl']?'<div class="v9empty compact">当前已加载范围暂无匹配业务</div>':connectionHint()
- return '<div class="ledger">'+picked.map(({k,r,j})=>`<div class="job"><div class="tile">${ico(k==='schedule'?'cal':'ship',19)}</div><div><b>${val(ref(r))}</b><small>${keyNames[k]}</small></div><div><b>${val(route(r))}</b><small>${val(r.eta||r.requiredTimeOfArrival||r.lastUpdatedTime)}</small></div><div><span class="status ${statusClass(r)}">${val(visibleStatus(r))}</span><small>${tasks.some(t=>t.ref===ref(r))?'已有跟进':''}</small></div>${btn(risk(r)?'核对异常':'查看详情',"openRow('"+k+"',"+j+","+(risk(r)?2:1)+")",'link')}${btn(favorites.has(rowKey(r,k))?'★':'☆',"toggleFavorite('"+k+"',"+j+")",'favbtn')}</div>`).join('')+'</div>'
+ return '<div class="ledger">'+picked.map(({k,r,j})=>`<div class="job" onclick="card23(event,this)"><div class="tile">${ico(k==='schedule'?'cal':'ship',19)}</div><div><b>${val(ref(r))}</b><small>${keyNames[k]}</small></div><div><b>${val(route(r))}</b><small>${val(r.eta||r.requiredTimeOfArrival||r.lastUpdatedTime)}</small></div><div><span class="status ${statusClass(r)}">${val(visibleStatus(r))}</span><small>${tasks.some(t=>t.ref===ref(r))?'已有跟进':''}</small></div>${btn(risk(r)?'核对异常':'查看详情',"openRow('"+k+"',"+j+","+(risk(r)?2:1)+")",'link')}${btn(favorites.has(rowKey(r,k))?'★':'☆',"toggleFavorite('"+k+"',"+j+")",'favbtn')}</div>`).join('')+'</div>'
 }
 function renderAnswer(text){const lines=String(text||'').replace(/tms_4pl/g,'海运运单').replace(/tms_sky/g,'在途追踪').replace(/tms_schedule/g,'船期查询').split(/\r?\n/),inline=x=>esc(x).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/\x60([^\x60]+)\x60/g,'$1');let out='',table=[];const flush=()=>{if(!table.length)return;out+='<div class="chat-table"><table>'+table.map((r,i)=>'<tr>'+r.map(c=>'<'+(i?'td':'th')+'>'+inline(c)+'</'+(i?'td':'th')+'>').join('')+'</tr>').join('')+'</table></div>';table=[]};for(let l of lines){l=l.trim();if(/^\|.*\|$/.test(l)){const r=l.slice(1,-1).split('|').map(c=>c.trim());if(!r.every(c=>/^:?-+:?$/.test(c)))table.push(r);continue}flush();if(!l)continue;const h=l.match(/^#{1,6}\s+(.+)/);out+=h?'<h4>'+inline(h[1])+'</h4>':/^[-*]\s+/.test(l)?'<p class="chat-point">• '+inline(l.slice(2))+'</p>':'<p>'+inline(l)+'</p>'}flush();return out}
 function composerV9(){
@@ -716,7 +751,7 @@ function bookList(){
  if(!d)return form
  return form+'<section class="box"><div class="bar"><h3>'+val(d.title||'订舱单')+' · '+val(d.total)+' 条</h3><small>'+val(d.queriedAt?new Date(d.queriedAt).toLocaleString('zh-CN'):'')+'</small></div>'+
  (d.scope?'<p class="orange">'+esc(d.scope)+'</p>':'')+
- (d.rows.length?d.rows.map((r,i)=>'<div class="entry"><div><b>'+val(r.orderNumber||r.requirementNo)+'</b>　'+val(r.polName||r.portOfLoading)+' → '+val(r.podName||r.portOfDischarge)+'<br><small>'+val(r.shipperName)+' · '+val(r.forwarderName||r.sourceCompanyName)+' · ETD '+val(dayText(r.etd))+'</small></div><span class="status neutral">'+val(r.subStatus||r.processingStatus||r.status)+'</span>'+btn('查看','bookDetail('+i+')')+'</div>').join(''):'<p>当前筛选条件和授权范围内未查到记录。</p>')+
+ (d.rows.length?d.rows.map((r,i)=>'<div class="entry go23" onclick="card23(event,this)"><div><b>'+val(r.orderNumber||r.requirementNo)+'</b>　'+val(r.polName||r.portOfLoading)+' → '+val(r.podName||r.portOfDischarge)+'<br><small>'+val(r.shipperName)+' · '+val(r.forwarderName||r.sourceCompanyName)+' · ETD '+val(dayText(r.etd))+'</small></div><span class="status neutral">'+val(r.subStatus||r.processingStatus||r.status)+'</span>'+btn('查看','bookDetail('+i+')')+'</div>').join(''):'<p>当前筛选条件和授权范围内未查到记录。</p>')+
  (d.pages>1?'<div class="bar">'+(d.page?btn('上一页','bookPage(-1)'):'<span></span>')+'<small>第 '+(d.page+1)+' / '+d.pages+' 页</small>'+(d.page+1<d.pages?btn('下一页','bookPage(1)'):'<span></span>')+'</div>':'')+'</section>'
 }
 function bookPage(dir){bk.filter=bk.query;bk.kind=bk.queryKind;return readBooking(bk.result.page+dir)}
@@ -986,11 +1021,11 @@ function watchBoard(full=false,number=''){
    (x.state==='review'&&full?btn('核实后关闭',"watch19('close',"+i+",{issue:'"+x.id+"'})",'btn'):'')+
    (full?'<details><summary>处置历史 · '+x.events.length+'</summary>'+x.events.map(t=>'<p>'+when19(t.at)+'　'+esc(t.event)+'</p>').join('')+'</details>':'')+'</div>').join('')
   const alert=open.some(x=>x.level!=='P3'&&x.unread)
-  return '<article class="box watch19"><div class="bar"><b>'+val(w.number)+' · '+val(s.status)+'</b>'+btn('查看订舱单','enterBooking(watches['+i+'].number)')+'</div>'+
+  return '<article class="box watch19" onclick="card23(event,this)"><div class="bar"><b>'+val(w.number)+' · '+val(({INQUIRY:'询价中',DRAFT:'草稿',BOOKING:'订舱中',CONFIRMED:'已确认',CANCELLED:'已取消'})[s.status]||s.status)+'</b>'+btn('查看订舱单','enterBooking(watches['+i+'].number)')+'</div>'+
   '<small>JusGO · 北京时间 '+when19(w.checked)+' 核对 · '+(w.paused?'已暂停':'下次 '+when19(w.next))+'</small>'+
   (w.error?'<p class="orange">'+esc(w.error)+'</p>':'')+
   (alert?'<p role="alert" class="orange">重要异常待处理　'+btn('已读',"watch19('ack',"+i+")")+'</p>':'')+card+
-  (full?'<div class="facts">'+[['基准 ETA',w.baseline],['最新 ETD',s.etd],['最新 ETA',s.eta],['已核实发信',w.sent],['回执时间',w.reply],['船名航次',[s.vessel,s.voyage].filter(Boolean).join(' ')],['放舱号',s.so],['回执判定',s.outcome],['信件核对',s.conflict?'存在冲突':s.mail?.sender?'已匹配':'待核实']].map(([k,v])=>'<div><small>'+k+'</small><br>'+val(v)+'</div>').join('')+'</div><p>'+esc(s.note||'')+'</p>'+mail20(w)+'<small>'+esc((s.gaps||[]).join(' · '))+'</small>'+
+  (full?chain23(w,s)+'<div class="facts">'+[['基准 ETA',w.baseline],['船名航次',[s.vessel,s.voyage].filter(Boolean).join(' ')],['回执判定',s.outcome],['信件核对',s.conflict?'存在冲突':s.mail?.sender?'已匹配':'待核实']].map(([k,v])=>'<div><small>'+k+'</small><br>'+val(v)+'</div>').join('')+'</div><p>'+esc(s.note||'')+'</p>'+mail20(w)+'<small>'+esc((s.gaps||[]).join(' · '))+'</small>'+
   '<div class="pills">'+(w.sent?'':btn('登记发信时间','sent19('+i+')','btn'))+btn('立即复核',"watch19('refresh',"+i+")",'btn')+btn(w.desktop?'关闭 Mac 提醒':'开启 Mac 提醒',"watch19('desktop',"+i+",{enabled:"+(!w.desktop)+"})")+btn(w.paused?'恢复监控':'暂停监控',"watch19('pause',"+i+")")+
   (open.some(x=>x.key==='pending'||x.key.startsWith('mail'))?btn('起草跟进邮件','followMail19('+i+')','btn'):'')+'</div>':btn('查看监控与处置','move(3)'))+'</article>'
  }).join('')
@@ -1110,7 +1145,7 @@ function bookingWorkspace(){
 }
 
 function taskWorkspace(){return `<div class="history task-history"><div class="row">${['4pl','sky','schedule'].map(k=>btn(keyNames[k],"switchTo('"+k+"')",!blockedScene&&type===k?'active':'')).join('')}</div><div class="grow"></div>${backContext?btn('返回原业务','returnContext()','link'):''}${btn(chatCollapsed?'展开对话':'收起对话','chatCollapsed=!chatCollapsed;draw()','link')}</div><div class="split v9split ${chatCollapsed?'collapsed':''}"><section class="chat task-chat" ${chatCollapsed?'hidden':''}><div class="bar"><h3>任务对话</h3>${btn('新对话','resetChat()')}</div><div class="talk">${active&&active.k!=='schedule'?'<div class="context-note">当前单据 · '+val(ref(active.r))+'<small>'+val(visibleStatus(active.r))+'</small></div>':''}${chats.length?chats.slice(-12).map(([who,msg,src])=>`<div class="conversation ${who==='我'?'mine':''}"><small>${esc(who)}</small>${who==='AI'?renderAnswer(msg):'<p>'+esc(msg)+'</p>'}</div>`).join(''):'<div class="v9empty compact">'+ico('chat',24)+'<b>从当前业务开始</b><small>询问运输节点、预计到达时间、船期或异常影响。</small></div>'}${busy?'<div class="conversation pending-chat" role="status">正在查询并整理…</div>':''}</div>${composerV9()}</section><section class="work v9work"><div class="canvas"><div class="bar workspace-title"><div><small>${nav===2?'异常决策':'履约追踪'}</small><h2>${blockedScene?sceneNames[blockedScene]:active?val(ref(active.r)):keyNames[type]}</h2></div>${blockedScene?btn('返回工作台','move(0)'):active?btn('返回业务列表','leaveDetail()'):btn('刷新', "manualQuery('"+type+"')")}</div>${blockedScene?blockedWorkspace():active?'<section class="box detail6">'+detail()+'</section>':`<section class="box"><div class="bar"><h3>业务查询</h3><small>UAT · 授权范围</small></div>${form()}</section><section class="box"><div class="bar"><h3>${nav===2?'异常记录':'查询结果'}</h3><small>${data[type]?'实时查询结果':'未获取数据'}</small></div>${list(type)}</section>`}</div></section></div>`}
-function centerV9(){let filtered=tasks.filter(t=>trackFilter===0||trackFilter===1&&!t.done||trackFilter===2&&t.done);return `<div class="bar"><h1>跟进中心</h1><div class="row">${btn('刷新记录',"query('tasks')")}${btn('从异常添加跟进','active=null;move(2)','primary')}</div></div><p class="sub">北京时间 · 完成本次检查不会直接解除业务风险。</p>${watchBoard(true)}<section class="block6 board6"><div class="nav ledger-tabs">${['全部','进行中','已完成'].map((t,j)=>btn(t,'trackFilter='+j+';draw()',trackFilter===j?'chosen':'')).join('')}</div><p class="orange">${esc(err||errors.tasks||'')}</p>${loading.tasks?'正在读取…':errors.tasks?btn('重新读取',"query('tasks')"):filtered.map(t=>`<article class="box follow-record"><div class="bar"><div><b>${val(t.ref)}</b><small>${val(t.who)} · ${val(t.due)}</small></div><span class="status ${t.done?'ok':''}">${t.done?'已检查':'待检查'}</span></div><p>${val(t.what)}</p>${t.events?.length?'<div class="follow-events">'+t.events.map(e=>'<div><small>'+val(e.at?new Date(e.at).getTime():null)+'</small><span>'+esc(({created:'已保存跟进计划',completed:'完成本次检查',reopened:'重新打开检查'})[e.kind]||'记录更新')+'</span></div>').join('')+'</div>':''}<div class="bar"><small>本机跟进 · 最近更新 ${val(t.updated?new Date(t.updated).getTime():null)}</small>${btn(t.done?'重新打开':'完成本次检查',"saveTask('"+t.id+"',"+!t.done+")",t.done?'btn':'primary')}</div></article>`).join('')||'<div class="v9empty">暂无跟进记录</div>'}</section>`}
+function centerV9(){let filtered=tasks.filter(t=>trackFilter===0||trackFilter===1&&!t.done||trackFilter===2&&t.done);return `<div class="bar"><h1>跟进中心</h1><div class="row">${btn('刷新记录',"query('tasks')")}${btn('从异常添加跟进','active=null;move(2)','primary')}</div></div><p class="sub">北京时间 · 完成本次检查不会直接解除业务风险。</p>${follow23()}${watchBoard(true)}<section class="block6 board6"><div class="nav ledger-tabs">${['全部','进行中','已完成'].map((t,j)=>btn(t,'trackFilter='+j+';draw()',trackFilter===j?'chosen':'')).join('')}</div><p class="orange">${esc(err||errors.tasks||'')}</p>${loading.tasks?'正在读取…':errors.tasks?btn('重新读取',"query('tasks')"):filtered.map(t=>`<article class="box follow-record" onclick="card23(event,this)"><div class="bar"><div><b>${val(t.ref)}</b><small>${val(t.who)} · ${val(t.due)}</small></div><span class="status ${t.done?'ok':''}">${t.done?'已检查':'待检查'}</span></div><p>${val(t.what)}</p>${t.events?.length?'<details><summary>跟进轨迹 · '+t.events.length+' 条</summary><div class="follow-events">'+t.events.map(e=>'<div><small>'+val(e.at?new Date(e.at).getTime():null)+'</small><span>'+esc(({created:'已保存跟进计划',completed:'完成本次检查',reopened:'重新打开检查'})[e.kind]||'记录更新')+'</span></div>').join('')+'</div></details>':''}<div class="bar"><small>本机跟进 · 最近更新 ${val(t.updated?new Date(t.updated).getTime():null)}</small>${btn(t.done?'重新打开':'完成本次检查',"saveTask('"+t.id+"',"+!t.done+")",t.done?'btn':'primary')}</div></article>`).join('')||'<div class="v9empty">暂无跟进记录</div>'}</section>`}
 
 draw()
 window.initTms=(fn,list)=>{window.hostCall=fn;updateModels(list);loadAuth().then(()=>watch19());refresh();if(!window.monitorInterval&&typeof window.setInterval==="function")window.monitorInterval=window.setInterval(()=>watch19(),60000)}
@@ -1252,4 +1287,23 @@ body .shell button.primary:hover,body .shell .booking-actions button.primary:hov
 .monitor19{margin:14px 0}.monitor19 small{white-space:normal}
 dialog textarea{width:100%;color:var(--ink);background:var(--paper)}
 @media(min-width:761px){.assist17{max-height:calc(100dvh - 30px);overflow:auto}}
+</style>
+
+<style>.metrics23{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.metrics23 .metric23{display:grid;position:relative;text-align:left;justify-content:stretch;gap:5px;padding:14px 18px;overflow:hidden;height:auto;background:linear-gradient(125deg,var(--paper) 38%,color-mix(in srgb,var(--tone) 9%,var(--paper)));border:1px solid var(--line);border-radius:15px;color:var(--ink);box-shadow:0 4px 16px #17357306}
+.metric23 span{color:var(--sub);font-size:13px}.metric23 strong{font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+.metric23 i{position:absolute;right:12px;bottom:11px;border-radius:50%;background:color-mix(in srgb,var(--tone) 12%,transparent);color:var(--tone);font:20px/32px system-ui;width:32px;text-align:center}
+.metrics23 .metric23:is(:hover,[aria-pressed=true]){border-color:var(--tone);box-shadow:0 4px 14px #2458ce12}
+.nodes23{display:flex;gap:0;margin:14px 0;padding:12px 6px;border-radius:14px;background:var(--bg)}
+.nodes23 button{position:relative;flex:1;min-width:0;display:grid;justify-items:center;align-content:start;gap:5px;padding:6px 4px;color:var(--ink);height:auto;white-space:normal;overflow-wrap:anywhere}
+.nodes23 button:not(:last-child):after{content:"";position:absolute;left:calc(50% + 16px);top:19px;width:calc(100% - 32px);border-top:2px dotted var(--line)}
+.nodes23 i{font:600 12px/26px system-ui;width:26px;border-radius:50%;background:var(--paper);border:1px solid var(--line);color:var(--sub)}
+.nodes23 .hit23 i{background:#087e72;color:white}.nodes23 .plan23 i{border-color:#5985ef;color:var(--blue)}
+.nodes23 small,.nodes23 span{font-size:12px;color:var(--sub);line-height:1.45}.nodes23 button:hover{background:var(--paper)}
+.job,.follow-record,.watch19,.go23{cursor:pointer;transition:background .15s,box-shadow .15s}
+.job:hover,.follow-record:hover,.watch19:hover,.go23:hover{background:color-mix(in srgb,var(--blue) 4%,var(--paper));box-shadow:inset 3px 0 var(--blue)}
+.follow-record summary,.watch19 summary{cursor:pointer;color:var(--blue);padding:8px 0}
+.follow-events>div{position:relative}.follow-events>div:before{content:"";width:7px;height:7px;background:var(--blue);border-radius:50%;margin-right:8px;display:inline-block}
+.watch19 .facts{align-items:stretch;margin:6px 0}.watch19 .facts>div{padding:9px}
+@media(max-width:760px){.metrics23{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.nodes23{flex-direction:column}.nodes23 button{grid-template-columns:28px 78px 1fr;align-items:center;justify-items:start;text-align:left}.nodes23 button:after{display:none}.nodes23 span{grid-column:3}.metrics23 .metric23{padding:12px}}
 </style>

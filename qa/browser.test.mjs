@@ -429,3 +429,31 @@ test('booking assistant fills its track across host widths, theme and collapse c
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('interactive totals, card routing, milestone drilldown and follow history',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1160,840)
+  const click=async selector=>page.locator(selector).first().click({timeout:4500})
+  await click('.metrics23 button:nth-child(4)')
+  assert.equal(await page.locator('.ledger .job').count(),0)
+  await click('.metrics23 button:first-child')
+  await page.locator('.job').filter({hasText:'QA-ORDER-10001'}).locator('.tile').click({timeout:4000})
+  await click('.nodes23 button')
+  assert.match(await page.locator('dialog').innerText(),/履约节点/)
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>{tasks=[{ref:'QA',id:'1',what:'test',events:[{kind:'created'}]}];watches=[{number:'QA',issues:{},snapshot:{status:'INQUIRY'}}];move(3)})
+  await click('.metrics23 button:nth-child(2)')
+  await click('.follow-record p')
+  assert.equal(await page.locator('.follow-record details[open]').count(),1)
+  await click('.watch19 .nodes23 button')
+  assert.match(await page.locator('dialog').innerText(),/订舱进度/)
+  await page.keyboard.press('Escape')
+  for(const width of [390,1024]){
+   await page.setViewportSize({width,height:710})
+   await click('[aria-label="明暗"]')
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  }
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
