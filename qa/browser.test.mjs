@@ -401,3 +401,31 @@ test('V9 result correction shows only missing fields, ties preview to order and 
   assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })
+
+test('booking assistant fills its track across host widths, theme and collapse cycles',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1140,910)
+  const click=name=>page.getByRole('button',{name,exact:true}).click({timeout:5000})
+  await click('发起订舱')
+  await page.getByLabel('补充订舱信息').fill('上海到洛杉矶')
+  for(const [width,height] of [[1140,910],[1440,720],[1024,650],[781,650],[761,620],[760,620],[390,710]]){
+   await page.setViewportSize({width,height})
+   await click('收起对话')
+   await click('展开对话')
+   await page.locator('[aria-label="明暗"]').click()
+   assert.equal(await page.getByLabel('补充订舱信息').inputValue(),'上海到洛杉矶')
+   await page.locator('.assist17').evaluate(panel=>{
+   const rect=node=>node.getBoundingClientRect()
+   const title=panel.querySelector('h3'),box=rect(panel),grid=rect(panel.parentElement),work=rect(panel.nextElementSibling)
+   const desktop=innerWidth>760
+   if(box.width<grid.width*(desktop?0.24:0.98)||box.height<140||panel.scrollWidth>panel.clientWidth+1)throw Error('Assistant dimensions '+[innerWidth,box.width,box.height,grid.width])
+   if(desktop&&Math.abs(work.left-box.right-16)>2)throw Error('Assistant column has an empty gutter')
+   if(!desktop&&work.top<box.bottom-1)throw Error('Stacked form overlaps assistant')
+   if(rect(title).height>parseFloat(getComputedStyle(title).lineHeight)+1)throw Error('Assistant heading wrapped')
+   if(rect(panel.querySelector('textarea')).width<box.width-52)throw Error('Assistant composer collapsed')
+  })
+  }
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})

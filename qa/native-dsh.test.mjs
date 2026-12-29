@@ -64,6 +64,16 @@ test('native DSH Git installation, authenticated host route, native tool registr
   await frame.locator('#q').fill('可以创建订舱吗')
   await frame.getByRole('button',{name:'发送',exact:true}).click()
   await frame.getByRole('heading',{name:'海运出口需求'}).waitFor({timeout:10000})
+  await frame.locator('.assist17').evaluate(panel=>{
+   const rect=node=>node.getBoundingClientRect()
+   const title=panel.querySelector('h3'),box=rect(panel),grid=rect(panel.parentElement),work=rect(panel.nextElementSibling)
+   const desktop=innerWidth>760
+   if(box.width<grid.width*(desktop?0.24:0.98)||box.height<140||panel.scrollWidth>panel.clientWidth+1)throw Error('Assistant dimensions '+[innerWidth,box.width,box.height,grid.width])
+   if(desktop&&Math.abs(work.left-box.right-16)>2)throw Error('Assistant column has an empty gutter')
+   if(!desktop&&work.top<box.bottom-1)throw Error('Stacked form overlaps assistant')
+   if(rect(title).height>parseFloat(getComputedStyle(title).lineHeight)+1)throw Error('Assistant heading wrapped')
+   if(rect(panel.querySelector('textarea')).width<box.width-52)throw Error('Assistant composer collapsed')
+  })
   assert.equal(await frame.locator('.detail6,.context-note').count(),0)
   assert.equal(await frame.locator('nav .chosen').innerText(),'智能工作台')
   await frame.getByRole('button',{name:'返回工作台',exact:true}).click()

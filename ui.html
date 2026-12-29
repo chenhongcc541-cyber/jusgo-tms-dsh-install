@@ -904,7 +904,7 @@ function supplement(){
  bk.thread=[...(bk.thread||[]),bk.prompt].filter(Boolean).slice(-5);bk.note='';bk.feedback='已填入'+keys.map(k=>requestLabels[k]||"目标 ETD").join('、')+'。';bk.prompt=q;draw()
 }
 function assistBooking(){
- return '<aside class="box assist17"><h3>订舱助手</h3>'+(bk.thread||[]).map(q=>'<small class="quote17">'+esc(q)+'</small>').join('')+(bk.prompt?'<p class="quote17">'+esc(bk.prompt)+'</p>':'')+'<p>'+esc(bk.feedback||'可以分次补充信息，也可以直接填写。')+'</p><p id="missing17">'+esc(bookingHint())+'</p><textarea aria-label="补充订舱信息" maxlength="1000" placeholder="例如：货主：示例公司，上海到洛杉矶，2027-02-10 出货，货物：家具，2×40HQ" oninput="bk.note=this.value">'+esc(bk.note||'')+'</textarea>'+btn('填入需求','supplement()','btn')+'</aside>'
+ return '<section class="box assist17" aria-label="订舱助手"><h3>订舱助手</h3>'+(bk.thread||[]).map(q=>'<small class="quote17">'+esc(q)+'</small>').join('')+(bk.prompt?'<p class="quote17">'+esc(bk.prompt)+'</p>':'')+'<p>'+esc(bk.feedback||'可以分次补充信息，也可以直接填写。')+'</p><p id="missing17">'+esc(bookingHint())+'</p><textarea aria-label="补充订舱信息" maxlength="1000" placeholder="例如：货主：示例公司，上海到洛杉矶，2027-02-10 出货，货物：家具，2×40HQ" oninput="bk.note=this.value">'+esc(bk.note||'')+'</textarea>'+btn('填入需求','supplement()','btn')+'</section>'
 }
 function access17(){
  if(!hasJusgo())return '<div class="access17">暂未连接 JusGO，可先填写需求。'+btn('连接 JusGO','askBookingAuth()')+'</div>'
@@ -1224,7 +1224,10 @@ button.go:hover,button.primary:hover,button.send:hover{background:#153da9!import
 <style>
 .booking-v9 h1{font-size:22px;margin:0}.booking-v9 .ledger-tabs{margin-top:6px}
 .layout17{display:grid;grid-template-columns:minmax(220px,26%) minmax(0,1fr);gap:16px;align-items:start}
-.flow17,.assist17{min-width:0}.booking-v9 .assist17{position:sticky;top:10px;line-height:1.65}
+.flow17,.assist17{min-width:0}.booking-v9 .assist17{position:sticky;top:10px;line-height:1.65;width:100%;box-sizing:border-box;overflow-wrap:anywhere;align-self:start}
+.booking-v9 .assist17 h3{margin:0 0 10px;line-height:1.5}
+.booking-v9 .assist17 p{margin:10px 0}
+.booking-v9 .assist17 textarea{display:block;box-sizing:border-box}
 .assist17 textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:100%;height:116px;padding:12px;resize:vertical;font:inherit}
 .assist17 .btn{width:100%;margin-top:6px;border:1px solid var(--line)}
 .quote17{padding:10px;background:var(--bg);border-radius:10px}
