@@ -75,7 +75,7 @@ test('V9 UI uses connected ledger, task split, inline decision and matching embe
  vm.runInContext("data.sky={rows:[{masterBillNo:'UNIT-TEST-001',milestoneName:'延误',polFiveCode:'CNSHA',podFiveCode:'USLAX'}],queriedAt:new Date().toISOString()};openRow('sky',0,2)",context)
  assert.match(app.innerHTML,/履约证据链/);assert.match(app.innerHTML,/缺失时效及费用依据/);assert.match(app.innerHTML,/加入持续跟进/);vm.runInContext('selectedOption=1;editingFollow=true;draw()',context);assert.match(app.innerHTML,/确认跟进/)
  await vm.runInContext("compare()",context);vm.runInContext("returnContext()",context);assert.match(app.innerHTML,/UNIT-TEST-001/);assert.match(app.innerHTML,/异常诊断与方案比选/)
- vm.runInContext("move(3)",context);assert.match(app.innerHTML,/跟进中心/);assert.match(app.innerHTML,/进行中/)
+ vm.runInContext("move(3)",context);assert.match(app.innerHTML,/跟进中心/);assert.match(app.innerHTML,/待检查/);assert.match(app.innerHTML,/全部跟进/)
 })
 
 test('fresh DSH install: default API key alone enables each real adapter mapping with synthetic HTTP transport',async()=>{

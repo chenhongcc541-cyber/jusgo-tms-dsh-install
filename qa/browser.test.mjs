@@ -146,14 +146,18 @@ test('actual Chromium: missing business contracts are explicit; automatic diagno
  const browser=await launch()
  try{
   const {page,errors}=await newPanel(browser,1024,768)
-  await page.getByRole('button',{name:'空运分批',exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'空运分批',exact:true}).count(),0)
+  await page.locator('#q').fill('查询空运分批')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
   await page.getByText('暂不能查询真实空运分批数据').waitFor()
   const before=await page.evaluate(()=>qaRecords.length)
   await page.locator('#q').fill('123-12345678')
   await page.getByRole('button',{name:'发送',exact:true}).click()
   assert.equal(await page.evaluate(()=>qaRecords.length),before)
   await page.getByRole('button',{name:'返回工作台',exact:true}).click()
-  await page.getByRole('button',{name:'进口放行',exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'进口放行',exact:true}).count(),0)
+  await page.locator('#q').fill('查询进口放行')
+  await page.getByRole('button',{name:'发送',exact:true}).click()
   await page.getByText('暂不能查询真实进口放行数据').waitFor()
   await page.getByRole('button',{name:'授权管理',exact:true}).click()
   await page.getByRole('button',{name:'运行自动诊断',exact:true}).click()
@@ -446,6 +450,11 @@ test('interactive totals, card routing, milestone drilldown and follow history',
   await click('.metrics23 button:nth-child(2)')
   await click('.follow-record p')
   assert.equal(await page.locator('.follow-record details[open]').count(),1)
+  assert.equal(await page.locator('.watch19').count(),0)
+  await click('.metrics23 button:nth-child(4)')
+  assert.equal(await page.locator('.follow-record').count(),0)
+  assert.equal(await page.locator('.watch19').count(),1)
+  assert.doesNotMatch(await page.locator('.watch19').innerText(),/已核实放舱号|已匹配回执时间/)
   await click('.watch19 .nodes23 button')
   assert.match(await page.locator('dialog').innerText(),/订舱进度/)
   await page.keyboard.press('Escape')
@@ -453,6 +462,22 @@ test('interactive totals, card routing, milestone drilldown and follow history',
    await page.setViewportSize({width,height:710})
    await click('[aria-label="明暗"]')
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  }
+  assert.deepEqual(errors,[])
+ }finally{await browser.close()}
+})
+
+test('requirement entry reflects independent list availability and never substitutes orders',async()=>{
+ const browser=await launch()
+ try{
+  const {page,errors}=await newPanel(browser,1120,800)
+  for(const available of [false,true]){
+   await page.evaluate(async available=>{
+    const list={rows:[],total:0,page:0,pages:0}
+    window.hostCall=async p=>p.name==='tms_booking_scope'?{structuredContent:{list,total:0}}:available?{structuredContent:list}:{isError:true}
+    await enterBooking()
+   },available)
+   assert.equal(await page.getByRole('button',{name:'订舱需求',exact:true}).count(),Number(available))
   }
   assert.deepEqual(errors,[])
  }finally{await browser.close()}

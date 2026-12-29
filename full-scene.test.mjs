@@ -20,11 +20,11 @@ const result=(rows,total=rows.length,pages=1,page=0)=>({structuredContent:{rows,
 test('workbench loads live-adapter-shaped data, sorts risk, distinguishes historical risk, and excludes reference schedules from shipment count',async()=>{
  const ui=make(async p=>result(p.name==='tms_sky'?[track,{...track,masterBillNo:'QA-LATE',boxes:[]}]:p.name==='tms_4pl'?[row]:[]))
  await ui.run('refresh()')
- assert.match(ui.html(),/3 条<\/b> 当前已加载业务/)
+ assert.match(ui.html(),/已加载业务<\/span><strong>3<\/strong>/)
  assert.match(ui.html(),/已还空/);assert.doesNotMatch(ui.html(),/历史预警/)
  assert.ok(ui.html().indexOf('QA-LATE')<ui.html().indexOf(row.shipmentNo))
  ui.run("data.schedule={rows:[{vessel:'QA VESSEL'}]};draw()")
- assert.match(ui.html(),/3 条<\/b> 当前已加载业务/)
+ assert.match(ui.html(),/已加载业务<\/span><strong>3<\/strong>/)
  ui.run('ledgerFilter=1;draw()')
  assert.doesNotMatch(ui.html(),/QA-ORDER-10001|QATEST987654321/);assert.match(ui.html(),/QA-LATE/)
 })
@@ -205,7 +205,7 @@ test('MCP initialization reports the same version as the installed package',asyn
 
 test('V9 air and import entries never reuse ocean data or call a model; return and explicit ocean query work',async()=>{
  const calls=[],ui=make(async p=>{calls.push(p);return result([track])})
- assert.match(ui.html(),/空运分批/);assert.match(ui.html(),/进口放行/)
+ assert.doesNotMatch(ui.html(),/data-a="air"|data-a="import"/)
  await ui.run("quick='空运分批 QA-ORDER-10001 到齐了吗';converse()")
  assert.equal(calls.length,0);assert.match(ui.html(),/暂不能查询真实空运分批数据/);assert.doesNotMatch(ui.html(),/暂无匹配记录/)
  await ui.run("quick='这票到齐了吗';converse()")
