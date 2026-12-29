@@ -232,6 +232,7 @@ test('empty list probes legacy service defaults without switching identities or 
  assert.equal(r.verified,false);assert.equal(calls.length,3)
  assert.ok(calls.every(x=>x[1]==='Bearer '+keys.JUSGO_KEY))
  assert.equal(calls.at(-1)[0].endsWith('/booking-orders/search'),true)
+})
 
 test('create draft carries the forwarder as a forwarders list entry',async t=>{
  const {bookingActions}=await import('./booking-actions.mjs')
@@ -282,5 +283,4 @@ test('submit resolves the delegate from the forwarders list when draft top-level
  const committed=await actions.run('host_booking_commit',{confirm:true,action:'submit',ticket:review.ticket})
  assert.equal(committed.action,'submit')
  assert.equal(writes.filter(([p])=>p.endsWith('/submit')).length,1,'提交只允许一条 POST /submit')
->>>>>>> a53257b (test.19: switch the UAT create contract to the forwarders list, resolve draft delegates from the list before first dispatch)
 })
