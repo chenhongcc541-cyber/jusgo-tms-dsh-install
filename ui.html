@@ -249,7 +249,7 @@ input.search:focus{background:#fff;border-color:var(--primary)}
 /* 列表行 */
 .grid-2{display:grid;grid-template-columns:2.15fr 1fr;gap:16px;align-items:start}
 .row{
-  display:grid;grid-template-columns:42px 1.45fr 1.05fr 1fr 110px 76px;
+  display:grid;grid-template-columns:42px 1.35fr 1fr 1.2fr 88px 74px;
   gap:14px;align-items:center;padding:14px 12px;
   border-top:1px solid var(--line-soft);cursor:pointer;border-radius:10px;
   transition:background .14s ease;
@@ -262,6 +262,7 @@ input.search:focus{background:#fff;border-color:var(--primary)}
 .row-ico.sea{background:var(--primary-soft);color:var(--primary)}
 .row-ico.air{background:#eef2ff;color:#4f46e5}
 .row b{font-weight:600;color:var(--ink)}
+.row b,.row small{white-space:nowrap}
 .row small{color:var(--mute);font-size:12px}
 
 /* 优先行动卡 */
@@ -389,7 +390,7 @@ dialog textarea:focus{border-color:var(--primary);background:#fff}
 @media(max-width:1180px){
   .kpis{grid-template-columns:repeat(2,1fr)}
   .grid-2{grid-template-columns:1fr}
-  .row{grid-template-columns:40px 1.4fr 1fr 1fr 80px}
+  .row{grid-template-columns:40px 1.3fr 1fr 1.15fr 84px 70px}
   .row .hide-md{display:none}
 }
 @media(max-width:980px){
@@ -420,7 +421,7 @@ dialog textarea:focus{border-color:var(--primary);background:#fff}
 </style><style>
 .voy{container-type:inline-size;color-scheme:only light;font-size:13px;--dim:#69778c}
 .voy h1{font-size:21px;margin:0 0 15px}.voy form,.voy article,.voy .box{background:white;border:1px solid #e4e9f1;border-radius:12px;margin-bottom:12px;overflow:hidden}
-.voy form,.voy .box{padding:16px}.vf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}.vf label{color:var(--dim);font-size:12px}.voy input,.voy select{display:block;margin-top:4px;min-width:0;width:100%;height:36px;background:#fff!important;color:#172439!important;border:1px solid #dce3ed;padding:0 9px;border-radius:7px;font:inherit;font-size:13px}
+.voy form,.voy .box{padding:16px}.voy .box.vrows{padding:2px 6px}.vf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}.vf label{color:var(--dim);font-size:12px}.voy input,.voy select{display:block;margin-top:4px;min-width:0;width:100%;height:36px;background:#fff!important;color:#172439!important;border:1px solid #dce3ed;padding:0 9px;border-radius:7px;font:inherit;font-size:13px}
 .voy :focus-visible{outline:2px solid #739bff}.vbar,.vmeta,.vactions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.vbar{justify-content:space-between;margin:14px 0}.vbar select{width:auto;margin:0}.vchips{border-top:1px solid #edf0f5;margin-top:14px;padding-top:12px}.vchips button{font-size:12px;padding:4px 11px;border-radius:20px}.voy .chosen{color:#175be3;background:#edf4ff;border-color:#97b9fc}.vmeta{padding:10px 16px;background:#fafbfd;border-bottom:1px solid #edf0f5;gap:8px 20px;font-size:12px}.voy small,.vmeta span{color:var(--dim);font-size:12px}.vmeta b{color:#26364b;font-weight:500;margin-left:5px}
 .vbody{padding:18px;display:grid;grid-template-columns:150px minmax(0,1fr) 132px;align-items:center;gap:18px}.vbrand{border-right:1px solid #e8edf4;line-height:1.9}.vbrand strong{display:block;font-size:15px}.vbrand i{display:inline-block;color:white;padding:2px 7px;background:#16688b;border-radius:5px;font:600 11px/1.8 system-ui;margin-right:6px}.vroute{display:grid;grid-template-columns:auto minmax(55px,1fr) auto;align-items:center;gap:8px}.vroute strong{display:block;font-size:18px;letter-spacing:.3px}.vroute time{display:block;margin-top:8px;font-weight:600}.vroute>div:last-child{text-align:right}.vpath{text-align:center}.vpath hr{border:0;border-top:1px dashed #acbdd3;position:relative;margin:10px 0}.vpath hr:before,.vpath hr:after{content:'';position:absolute;top:-4px;left:0;background:#14aa82;border-radius:50%;width:7px;height:7px}.vpath hr:after{left:auto;right:0;background:#346dec}.vbtn{text-align:center;border-left:1px solid #e8edf4;padding-left:14px}.vbtn button{width:100%;font-size:12px;margin-top:6px;padding:6px}.voy article:hover{border-color:#aec7fb}.vcolumns{display:grid;grid-template-columns:210px 1fr;gap:12px}.vstop{border-left:1px solid #d5dfec;margin-left:5px;padding:0 0 22px 16px;position:relative}.vstop:before{content:'';position:absolute;left:-5px;top:6px;background:#2968ed;width:9px;height:9px;border-radius:50%}.vstop:last-child{border:0}.voy h3{font-size:14px;margin:0 0 14px}.voy button:disabled{background:#eff2f6;color:#8591a5;border-color:transparent;cursor:not-allowed;box-shadow:none}.voy .kv{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 12px}.voy .kv dd{overflow-wrap:anywhere}
 @container(max-width:760px){.vf{grid-template-columns:repeat(3,minmax(0,1fr))}.vbody{grid-template-columns:1fr;gap:14px}.vbrand,.vbtn{border:0;display:flex;align-items:center;gap:10px;padding:0;flex-wrap:wrap}.vbtn button{width:auto}.vcolumns{grid-template-columns:1fr}.voy .kv{grid-template-columns:repeat(2,1fr)}}
@@ -598,7 +599,7 @@ function plan(){
 let mod=-1,revision=0,rows=[],page=0,totalPages=0,focusRow=null,p=null,editing=false,homeRows=[],fresh=true
 const val=x=>x==null||x===''?'待核实':String(x)
 const bizesc=x=>esc(x??'')
-const dt=x=>typeof x==='number'&&x>1e11?new Date(x).toISOString().replace('T',' ').slice(0,16)+' UTC':val(x)
+const dt=x=>{const t=typeof x==='number'&&x>1e11?x:typeof x==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(x)&&/(Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x):NaN;return Number.isFinite(t)?new Date(t+28800000).toISOString().slice(0,16).replace('T',' '):val(x)}
 const instant=x=>typeof x==='number'&&x>1e11?x:typeof x==='string'&&/(Z|[+-]\d\d:\d\d)$/.test(x)?Date.parse(x):NaN
 const risk=r=>instant(r.eta)>instant(r.requiredTimeOfArrival)
 const idOf=r=>r.planNo||r.orderNumber||r.shipmentNo||r.masterBillNo||r.solutionCode||r.voyage
@@ -713,7 +714,7 @@ function display(msg=''){
  focusRow=null
  const fields=[['pol','起运港五字码'],['pod','目的港五字码'],['etd','最早出发日期'],['carrier','船公司代码']]
  const form=mod===1?`<div class=vf>${fields.map(([k,t])=>`<label>${t}<input id="${k}" type="${k==='etd'?'date':'text'}" value="${esc(filter[k])}"></label>`).join('')}<label>运输方式<select id=mode>${['全部','直达','中转'].map((t,i)=>{const k=['all','direct','transit'][i];return '<option value="'+k+'" '+(filter.mode===k?'selected':'')+'>'+t+'</option>'}).join('')}</select></label><small>海运 · 查询四周</small></div>`:`<input class=search id=number placeholder="${['计划号','','订舱单号','运单号','主提单号'][mod]}" value="${esc(number)}">`
- $('m').innerHTML=`<div class=voy><h1>${M[mod]||'箱级追踪'}</h1><form onsubmit="event.preventDefault();query()">${form}<div class=vactions style="margin-top:10px"><button class=primary>查询</button><button type=button onclick="resetQuery()">重置</button>${mod>=3?'<button type=button onclick="goto(mod===3?4:3)">'+(mod===3?'箱级追踪':'运单追踪')+'</button>':''}</div></form>${!msg&&mod===1?`<div class=vbar><small>本页 ${rows.length} 条 · 筛选前共 ${esc(resultTotal??'—')} 条</small><div class=vactions>${[['','默认'],['etd','最早出发'],['eta','最早到达']].map(([key,label])=>'<button class="'+(ordering===key?'chosen':'')+'" onclick="ordering=this.value;display()" value="'+key+'">'+label+'</button>').join('')}</div></div>`:''}${esc(msg)||sortedRows()||'本页未返回匹配记录'}<div class=vbar><button ${page?'':'disabled'} onclick="query(page-1)">上一页</button>第 ${page+1} 页<button ${page+1<totalPages?'':'disabled'} onclick="query(page+1)">下一页</button></div></div>`
+ $('m').innerHTML=`<div class=voy><h1>${M[mod]||'箱级追踪'}</h1><form onsubmit="event.preventDefault();query()">${form}<div class=vactions style="margin-top:10px"><button class=primary>查询</button><button type=button onclick="resetQuery()">重置</button>${mod>=3?'<button type=button onclick="goto(mod===3?4:3)">'+(mod===3?'箱级追踪':'运单追踪')+'</button>':''}</div></form>${!msg&&mod===1?`<div class=vbar><small>本页 ${rows.length} 条 · 筛选前共 ${esc(resultTotal??'—')} 条</small><div class=vactions>${[['','默认'],['etd','最早出发'],['eta','最早到达']].map(([key,label])=>'<button class="'+(ordering===key?'chosen':'')+'" onclick="ordering=this.value;display()" value="'+key+'">'+label+'</button>').join('')}</div></div>`:''}${msg?esc(msg):rows.length?'<div class="box vrows">'+sortedRows()+'</div>':'<div class="box"><small class=muted>本页未返回匹配记录</small></div>'}${totalPages>1?`<div class=vbar><button ${page?'':'disabled'} onclick="query(page-1)">上一页</button>第 ${page+1} 页<button ${page+1<totalPages?'':'disabled'} onclick="query(page+1)">下一页</button></div>`:''}</div>`
 }
 function resetQuery(){ordering='';filter={pol:'',pod:'',etd:'',carrier:'',mode:'all'};goto(mod)}
 function banner(r,i){

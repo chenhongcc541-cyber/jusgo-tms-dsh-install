@@ -1,22 +1,27 @@
 {
   "name": "@juslink/jusgo-v9-dsh",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "国际海空 TMS · 统一运输任务、履约追踪与异常决策",
   "type": "module",
   "license": "UNLICENSED",
+  "icon": "./icon.svg",
   "files": [
     "*.js",
     "*.mjs",
     "cordis.patch.yml",
     "*.html",
-    "README.md"
+    "README.md",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
   ],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "engines": {
     "dsh": ">=0.3.0-rc.4 <0.4.0",

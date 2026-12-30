@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="JusGo 国际海空 TMS">
+  <defs>
+    <linearGradient id="jg-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="0.55" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#4f46e5"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#jg-bg)"/>
+  <g transform="translate(15.5,17.5) scale(0.6)">
+    <path d="M3 28Q12 30 24 13Q34 -2 52 5L30 30Q18 43 3 28Z" fill="#ffffff"/>
+    <path d="M3 28Q14 37 27 26Q45 12 54 22L36 39Q18 54 3 28Z" fill="#dbeafe"/>
+    <path d="M3 28Q14 37 27 26L37 19Q26 39 13 37Z" fill="#bfdbfe"/>
+  </g>
+</svg>
