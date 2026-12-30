@@ -431,7 +431,28 @@ dialog textarea:focus{border-color:var(--primary);background:#fff}
 @container(max-width:580px){.metrics,.pathway{padding:12px;gap:6px}.metrics strong,.pathway strong{font-size:14px}.metrics>div+div{padding-left:7px}.nodeLine{font-size:12px;gap:4px;grid-template-columns:48px 1.5fr 1fr 39px}.follow .box{padding:10px}.pathway small{font-size:10px}}
 [hidden]{display:none!important}
 </style>
-</head>
+<style>#d{width:min(530px,94vw);max-height:90vh;padding:0;background:#fff;color:#17243b;color-scheme:light;font:14px/1.55 system-ui,sans-serif;overflow:auto}
+#d .authhead,#d .authfoot{display:flex;align-items:center;gap:10px;padding:14px 22px;background:white;position:sticky;z-index:1}
+#d .authhead{top:0;justify-content:space-between;border-bottom:1px solid #edf0f5}
+#d h2{margin:0;font-size:17px}#d .ghost{font-size:22px;padding:0 6px}
+#d .authfoot{bottom:0;justify-content:flex-end;border-top:1px solid #edf0f5}
+#d .authfoot button{min-width:76px}
+.authbody{padding:0 22px 20px}
+#d h3{margin:18px 0 10px;font-size:14px}
+#d .authrow{display:grid;grid-template-columns:105px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:13px;margin:10px 0}
+#d input[type=password],#d select{display:block;min-width:0;width:100%;height:38px;border:1px solid #dce3ed;border-radius:8px;background:white;padding:0 10px;font-size:13px;color:#182539;box-sizing:border-box}
+#d :is(input,select):focus{outline:2px solid #dce9ff;border-color:#3570eb}
+#d small,#d summary span{color:#697990;font-size:12px}
+#d details{margin:14px 0;border-block:1px solid #edf0f5;padding:12px 0}
+#d summary{cursor:pointer;color:#235ed2;font-size:13px}
+#d summary span{float:right}
+#d .authrow span{font-size:12px;padding:3px 0;text-align:center;border-radius:6px}
+#d .shared{background:#eef4ff;color:#255dcc}#d .own{background:#e6f8f3;color:#08775c}#d .muted{background:#f3f5f8;color:#637086}
+#d .keep{display:flex;align-items:center;gap:6px;font-size:13px}
+#d .keep input{accent-color:#2563eb;width:15px;height:15px;margin:0}
+#note{color:#b53223;font-size:13px}
+@media(max-width:490px){#d .authrow{grid-template-columns:1fr 84px}#d .authrow input{grid-area:2/1/3/3}.authbody{padding-inline:14px}}
+</style><style>@media(min-width:981px){.smallAuth{display:none!important}}#d #note{color:#465d78;overflow-wrap:anywhere}#d .authfoot{flex-wrap:wrap}</style></head>
 <body>
 
 <nav id="nav"></nav>
@@ -445,7 +466,7 @@ dialog textarea:focus{border-color:var(--primary);background:#fff}
     <div class="msg ai">你好。上传资料或告诉我从哪里发到哪里，我来整理运输计划。</div>
     </div>
   <div class="quick">
-<button onclick="sendAI('有哪些风险')">交付风险</button><button onclick="sendAI('这票到哪了')">查进度</button><button onclick="create()">＋ 新建计划</button></div>
+<button onclick="sendAI('有哪些风险')">交付风险</button><button onclick="sendAI('这票到哪了')">查进度</button><button onclick="create()">＋ 新建计划</button><button class=smallAuth onclick="settings()">授权管理</button><button class=smallAuth onclick="pickModel()">模型</button></div>
 <div class="send-wrap"><div class="compose"><textarea id=cq rows=4 placeholder="输入运输需求，或粘贴邮件正文…" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();sendAI()}"></textarea>
 <div><button onclick="$('up').click()">上传资料</button><input hidden id=up type=file accept=".txt,.csv" onchange="readDoc(this.files[0]);this.value=''"><button class=primary onclick="sendAI()">发送 ↑</button></div></div><small>TXT、CSV · 使用「问模型 」前缀可单独提问</small></div>
 </aside>
@@ -589,7 +610,7 @@ let filter={pol:'',pod:'',etd:'',carrier:'',mode:'all'},number=''
 function shell(){
  $('m').hidden=false;$('desk').hidden=true
  $('ctx').textContent=mod<0?'全部业务':M[mod]||'箱级追踪'
- $('nav').innerHTML=`<div class=nav-left><div class=brand>${LOGO} JusGO <span>AI</span></div><div class=nav-tabs>${['智能工作台',...M].map((x,i)=>`<button class="${(mod===4?3:mod)===i-1?'on':''}" onclick="goto(${i-1})">${x}</button>`).join('')}</div></div><div class=nav-right><span class=sync-pill>UAT · 只读</span><button onclick="settings().catch(()=>say('授权服务暂不可用'))">授权与模型</button></div>`
+ $('nav').innerHTML=`<div class=nav-left><div class=brand>${LOGO} JusGO <span>AI</span></div><div class=nav-tabs>${['智能工作台',...M].map((x,i)=>`<button class="${(mod===4?3:mod)===i-1?'on':''}" onclick="goto(${i-1})">${x}</button>`).join('')}</div></div><div class=nav-right><span class=sync-pill>UAT · 只读</span><button onclick="settings().catch(()=>say('授权服务暂不可用'))">授权管理</button><button onclick="pickModel()">模型</button></div>`
 }
 function goto(m,n='',auto=false,source=null){draftSource=source;document.body.classList.remove('chat'); $('m').innerHTML='';
  mod=m;revision++;focusRow=null;rows=[];page=0;number=n;shell()
@@ -782,28 +803,88 @@ function sendAI(x){
  ingest(t)
 }
 let transport,modelOptions=[]
-window.initTms=(send,list,refresh)=>{
- window.resetPanel=refresh;transport=send;modelOptions=list
+window.initTms=(send,list,refresh,choice)=>{
+ window.resetPanel=refresh;transport=send;modelOptions=list;modelIndex=choice?.model?Math.max(0,list.findIndex(x=>x.provider===choice.provider&&x.model===choice.model)):0
  goto(-1)
+ if(choice?.verify)diagnose().then(x=>say(x)).catch(()=>say("验证未完成"))
+}
+function authLabel(config,k){
+ return config[k]?(k==='JUSLINK_KEY'?'已配置':'独立授权'):config.JUSLINK_KEY?'沿用通用':'待配置'
+}
+function pickModel(){
+ const d=$('d')
+ d.setAttribute('aria-labelledby','modelTitle')
+ d.innerHTML=`<div class=authhead><h2 id=modelTitle>对话模型</h2></div><div class=authbody><select aria-label="对话模型" id=provider>${modelOptions.map((m,i)=>'<option value="'+i+'" '+(i===modelIndex?'selected':'')+'>'+esc(m.label)+'</option>').join('')}</select></div><div class=authfoot><button id=cancelModel>取消</button><button class=primary id=setModel>确定</button></div>`
+ $('cancelModel').onclick=()=>d.close()
+ $('setModel').onclick=()=>{modelIndex=Number($('provider').value);d.close()}
+ d.showModal()
+}
+async function diagnose(){
+ const cfg=(await transport({name:'host_auth_status'})).structuredContent.configured
+ const checks=[['运输计划','FOURPL_KEY','plan',{operation:'plan-list',page:1}],['运单','FOURPL_KEY','4pl',{}],['订舱','JUSGO_KEY','orders',{}],['船期','JUSGO_KEY','schedule',{pol:'CNSHA',pod:'USLAX',etd:new Date().toISOString().slice(0,10)}],['天眼','SKY_KEY','sky',{}]]
+ return (await Promise.all(checks.map(async ([title,k,name,args])=>{
+ if(!cfg[k]&&!cfg.JUSLINK_KEY)return title+'未配置'
+ try{
+ const r=await transport({name:'tms_'+name,arguments:args})
+ const data=r.structuredContent
+ return title+(Array.isArray(data?.rows)?'已响应（'+(Number(data.total??data.rows.length)||0)+' 条）':'查询失败')
+ }catch{return title+'连接失败'}
+ }))).join(' · ')
 }
 async function settings(){
  const d=$('d')
+ if(d.open)return
  const state=(await transport({name:'host_auth_status'})).structuredContent
  if(!state)return say('授权状态读取失败')
+ if(d.open)return
  const keys=['JUSLINK_KEY','FOURPL_KEY','JUSGO_KEY','SKY_KEY']
- d.innerHTML='<h2>连接与模型</h2><p>留空保留现有授权</p>'+keys.map((k,i)=>'<label style="display:block;margin:10px">'+['通用','运输计划与运单','订舱与船期','箱级追踪'][i]+'<input type=password autocomplete=off id="'+k+'" placeholder="'+(state.configured[k]?'已配置':'未配置')+'"></label>').join('')+'<select id=provider>'+modelOptions.map((m,i)=>'<option value="'+i+'" '+(i===modelIndex?'selected':'')+'>'+esc(m.label)+'</option>').join('')+'</select><p><label><input type=checkbox id=remember '+(state.remember?'checked ':'')+(state.rememberAvailable?'':'disabled')+'>保存到本机钥匙串</label></p><button id=closeDlg>取消</button> <button id=saveDlg class=primary>保存</button><p id=note></p>'
- d.onclose=()=>{d.innerHTML=''}
- $('closeDlg').onclick=()=>d.close()
- $('saveDlg').onclick=async()=>{
- try{
- const values=Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]).filter(([,v])=>v))
- if(Object.keys(values).length||state.remember!==$('remember').checked){
- const result=await transport({name:'host_auth_update',arguments:{keys:values,remember:$('remember').checked}})
- if(result.isError)throw Error()
- d.close();window.resetPanel();return
+ const names=['默认 API Key','4PL','JusGO','天眼']
+ const configured=keys.some(k=>state.configured[k])
+ const row=i=>{
+ const k=keys[i]
+ return `<div class=authrow><label for="${k}">${names[i]}</label><input type=password autocomplete=off spellcheck=false id="${k}" placeholder="${state.configured[k]?'留空保留现有授权':'输入 API Key'}"><span class="${state.configured[k]?'own':'shared'}" id="tag${i}">${authLabel(state.configured,k)}</span></div>${state.configured[k]?'<label class=keep><input type=checkbox id="clear'+i+'">清除此授权</label>':''}`
  }
- modelIndex=Number($('provider').value);d.close()
- }catch{$('note').textContent='保存失败，请检查密钥格式及系统授权'}
+ d.setAttribute('aria-labelledby','authTitle')
+ d.innerHTML=`<div class=authhead><h2 id=authTitle>连接智链</h2><small>${configured?'授权已保存，待业务验证':'未连接'}</small><button class=ghost aria-label="关闭" id=closeDlg>×</button></div>
+ <div class=authbody>${row(0)}<small>默认授权用于未单独设置的数据源。</small>
+ ${row(2)}<small>船期与订舱协同共用 JusGO 授权。</small>
+ <details><summary>高级授权设置</summary><small>仅在数据源授权不同时设置，独立授权优先。</small>${row(1)}${row(3)}</details>
+ <label class=keep><input type=checkbox id=remember ${state.remember||!configured&&state.rememberAvailable?'checked ':''}${state.rememberAvailable?'':'disabled'}>在此设备记住授权${state.rememberAvailable?'（系统钥匙串）':'（当前仅支持会话内保存）'}</label>
+ <button id=diag class=ghost style="color:#245dd4;margin-top:10px">运行自动诊断</button><div id=note role=status></div></div>
+ <div class=authfoot><button id=disconnect class=ghost style="margin-right:auto;color:#be3636" ${configured?'':'hidden'}>断开连接</button><button id=cancelDlg>取消</button><button id=saveDlg class=primary>保存并验证</button></div>`
+ let saving=false
+ d.oncancel=e=>{if(saving)e.preventDefault()}
+ d.onclose=()=>{d.innerHTML=''}
+ $('closeDlg').onclick=$('cancelDlg').onclick=()=>{if(!saving)d.close()}
+ $('diag').onclick=async()=>{
+ const note=$('note'),btn=$('diag')
+ btn.disabled=true;note.textContent='正在只读验证已保存授权…'
+ try{note.textContent=await diagnose()}catch{note.textContent='诊断失败，请检查连接'}finally{btn.disabled=false}
+ }
+ $('disconnect').onclick=async()=>{
+ if(saving||!confirm('断开连接并清除此插件的已保存授权？'))return
+ saving=true
+ try{
+ const r=await transport({name:'host_auth_disconnect'})
+ if(!r.structuredContent?.configured)throw Error()
+ d.close();window.resetPanel(modelOptions[modelIndex])
+ }catch{saving=false;$('note').textContent='未能断开，请检查钥匙串权限'}
+ }
+ $('saveDlg').onclick=async()=>{
+ if(saving)return
+ const values=Object.fromEntries(keys.map(k=>[k,$(k).value.trim()]).filter(([,v])=>v))
+ const clear=keys.filter((k,i)=>state.configured[k]&&$('clear'+i).checked)
+ if(clear.some(k=>values[k]))return $('note').textContent='同一授权不能同时修改和清除。'
+ const keep=$('remember').checked
+ if(!Object.keys(values).length&&!clear.length&&state.remember===keep)return $('diag').onclick()
+ if(state.remember&&!keep&&!confirm('将从本机钥匙串移除插件授权，仅在当前进程保留。继续吗？'))return
+ if(clear.length&&!confirm('确认清除 '+clear.map(k=>names[keys.indexOf(k)]).join('、')+' 授权？'))return
+ saving=true;$('saveDlg').disabled=true
+ try{
+ const result=await transport({name:'host_auth_update',arguments:{keys:values,remember:keep,clear}})
+ if(!result.structuredContent?.configured||result.isError)throw Error()
+ d.close();window.resetPanel({...modelOptions[modelIndex],verify:true})
+ }catch{saving=false;$('saveDlg').disabled=false;$('note').textContent='未能保存，请检查密钥格式和钥匙串权限。'}
  }
  d.showModal()
 }
